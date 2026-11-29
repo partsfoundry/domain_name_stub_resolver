@@ -3,7 +3,7 @@
 Dates are UTC. One section per release, what changed and why, so a reader of the diff has the
 sentence beside it.
 
-## Unreleased
+## 0.1.0-pre.2
 
 - Breaking: the error types follow decision 0329. Each `Error` refusal that has a position carries
   it as `offset`, a byte offset into the message, the dotted text or the Transmission Control
