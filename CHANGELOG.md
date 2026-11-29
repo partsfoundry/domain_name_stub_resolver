@@ -5,6 +5,9 @@ sentence beside it.
 
 ## Unreleased
 
+- `MAXIMUM_IPV4_ADDRESSES` stays public at 8 and is documented as a floor that a minor release
+  may raise, so no caller may treat it as exact.
+
 - Breaking: the wire numbers are newtypes over the number, as door 4 of the release review ruled.
   `RecordType` and `Class` wrap a `u16`, `Flags` the header's sixteen flag bits, and
   `ResponseCode` a `u8`. `record_type::IPV4_ADDRESS` and `record_type::CANONICAL_NAME` become

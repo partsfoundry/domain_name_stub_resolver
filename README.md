@@ -113,6 +113,8 @@ bytes and `Result<Answer, Reject>` is 300. A caller on a small stack should coun
 - No DNS Security Extensions (DNSSEC): an on-path attacker can forge the reply, transaction id and all. No "0x20" case
   randomization.
 - `Query::accept` keeps at most `MAXIMUM_IPV4_ADDRESSES` addresses from one answer and drops the rest.
+  The bound is 8 today and a floor, not an exact count: a minor release may raise it, so size
+  nothing by it exactly.
 - Labels hold only letters, digits, `-` and `_` (`Name::from_dotted`): no escape syntax.
 
 ## Minimum Rust version

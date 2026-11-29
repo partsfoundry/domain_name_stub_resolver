@@ -42,6 +42,7 @@
 //!   retry.
 //! - No DNS Security Extensions (DNSSEC): an on-path attacker can forge the reply, id and all. No "0x20" case randomization.
 //! - At most [`MAXIMUM_IPV4_ADDRESSES`] addresses are kept from one answer; the rest are dropped.
+//!   That bound is a floor a minor release may raise, not an exact count.
 //! - Labels hold only letters, digits, `-` and `_` ([`Name::from_dotted`]): no escape syntax.
 //!
 //! # Sizes
@@ -98,7 +99,12 @@ pub const MAXIMUM_CHAIN: usize = 8;
 /// which matters because [`Query::accept`] reads every name in the answer section more than once.
 pub const MAXIMUM_POINTERS: usize = 127;
 
-/// How many IPv4 addresses an [`Answer`] keeps (see the crate's BUGS).
+/// How many IPv4 addresses an [`Answer`] keeps at least (see the crate's BUGS): today 8.
+///
+/// **A floor, not an exact count.** A minor release may raise it, so a caller must not treat it as
+/// exact. One that sizes its own array by it, or relies on an answer never holding more than
+/// eight addresses, takes the length of [`Answer::ipv4_addresses`] instead, or checks at compile
+/// time that its own bound is no greater than this one. A release that lowers it is a major one.
 pub const MAXIMUM_IPV4_ADDRESSES: usize = 8;
 
 /// What is wrong with some bytes, as a parser sees them.
@@ -793,7 +799,8 @@ pub struct Answer {
 }
 
 impl Answer {
-    /// The IPv4 addresses, in the order the server gave them. Never empty.
+    /// The IPv4 addresses, in the order the server gave them. Never empty, and never longer than
+    /// [`MAXIMUM_IPV4_ADDRESSES`], which a minor release may raise.
     ///
     /// They are the standard library's [`Ipv4Addr`], the type a socket takes, so a caller connects
     /// to one as it stands; [`Ipv4Addr::octets`] gives the four bytes back.
