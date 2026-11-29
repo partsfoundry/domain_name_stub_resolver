@@ -41,13 +41,13 @@ fn the_name_decoder_is_total_and_in_bounds() {
             assert!(len > 0 && len <= OUT, "written length escaped the output");
         }
         Err(error) => {
-            let offset = match error {
-                Error::Truncated { offset }
-                | Error::BadLabel { offset }
-                | Error::NameTooLong { offset }
-                | Error::PointerForward { offset }
-                | Error::TooManyCompressionPointers { offset } => offset,
-                _ => panic!("the decoder refused with an error it never returns"),
+            let (Error::Truncated { offset }
+            | Error::BadLabel { offset }
+            | Error::NameTooLong { offset }
+            | Error::PointerForward { offset }
+            | Error::TooManyCompressionPointers { offset }) = error
+            else {
+                panic!("the decoder refused with an error it never returns")
             };
             // A refusal points into the message, or at its end when the message stops short.
             assert!(
