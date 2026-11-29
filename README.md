@@ -14,7 +14,7 @@ business.
 Every byte parsed here came from a server the caller may not trust, so the parser is total on any
 input. `Query::accept` believes as little as it can. It takes only the A records owned by the end of
 the canonical name (CNAME) chain that starts at the name asked for, so a reply about `example.com` cannot plant an
-address for another name. It reads nothing from the authority and additional sections. `Reject`
+address for another name. It reads nothing from the authority and additional sections. `ReplyError`
 lists its nine refusals in the order the checks run.
 
 ## EXAMPLES
@@ -24,7 +24,7 @@ lists its nine refusals in the order the checks run.
 ```rust
 use core::net::Ipv4Addr;
 
-use domain_name_system::{Query, Reject};
+use domain_name_system::{Query, ReplyError};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let query = Query::new(0x4e1f, "packages.example.test")?;
@@ -48,7 +48,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // The same bytes under somebody else's transaction id are not an answer to us.
     reply[1] ^= 1;
-    assert_eq!(query.accept(&reply), Err(Reject::IdMismatch));
+    assert_eq!(query.accept(&reply), Err(ReplyError::IdMismatch));
     Ok(())
 }
 ```
@@ -102,7 +102,7 @@ that feeds `Query::accept` arbitrary bytes.
 
 `Name` is 256 bytes and `Copy`, and `Reader::record` returns a `Record` by value. So `Query::accept` copies
 a name once per record on each of its three passes over the answer section. `Answer` is 296
-bytes and `Result<Answer, Reject>` is 300. A caller on a small stack should count them beside its
+bytes and `Result<Answer, ReplyError>` is 304. A caller on a small stack should count them beside its
 514-byte buffer.
 
 ## BUGS
@@ -113,6 +113,8 @@ bytes and `Result<Answer, Reject>` is 300. A caller on a small stack should coun
 - No DNS Security Extensions (DNSSEC): an on-path attacker can forge the reply, transaction id and all. No "0x20" case
   randomization.
 - `Query::accept` keeps at most `MAXIMUM_IPV4_ADDRESSES` addresses from one answer and drops the rest.
+  The bound is 8 today and a floor, not an exact count: a minor release may raise it, so size
+  nothing by it exactly.
 - Labels hold only letters, digits, `-` and `_` (`Name::from_dotted`): no escape syntax.
 
 ## Minimum Rust version

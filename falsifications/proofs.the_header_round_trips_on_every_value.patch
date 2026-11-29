@@ -8,8 +8,8 @@ differ.
 diff --git a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -186,8 +186,8 @@
-             self.flags,
+@@ -315,8 +315,8 @@
+             u16::from(self.flags),
              self.question_count,
              self.answer_count,
 -            self.authority_count,

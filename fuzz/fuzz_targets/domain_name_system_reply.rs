@@ -19,8 +19,8 @@
 #![no_main]
 
 use domain_name_system::{
-    CLASS_IN, Header, MAXIMUM_IPV4_ADDRESSES, Name, Query, Reader, TcpReply, canonical_name_target,
-    decode_name, record_type,
+    Class, Header, MAXIMUM_IPV4_ADDRESSES, Name, Query, Reader, Record, RecordType, TcpReply,
+    canonical_name_target, decode_name,
 };
 use libfuzzer_sys::fuzz_target;
 
@@ -42,8 +42,8 @@ fn dotted(name: &Name) -> Option<String> {
     Some(out)
 }
 
-/// Every class-`IN` record of `record_type` in the answer section, as (owner, data offset, data).
-fn answers(reply: &[u8], record_type: u16) -> Vec<(Name, usize, Vec<u8>)> {
+/// Every class-`IN` record of `record_type` in the answer section.
+fn answers(reply: &[u8], record_type: RecordType) -> Vec<Record<'_>> {
     let mut found = Vec::new();
     let Ok(mut reader) = Reader::new(reply) else {
         return found;
@@ -58,8 +58,8 @@ fn answers(reply: &[u8], record_type: u16) -> Vec<(Name, usize, Vec<u8>)> {
         let Ok(r) = reader.record() else {
             return found;
         };
-        if r.class == CLASS_IN && r.record_type == record_type {
-            found.push((r.name, r.data_offset, r.data.to_vec()));
+        if r.class == Class::INTERNET && r.record_type == record_type {
+            found.push(r);
         }
     }
     found
@@ -89,34 +89,19 @@ fuzz_target!(|reply: &[u8]| {
                 && answer.ipv4_addresses().len() <= MAXIMUM_IPV4_ADDRESSES
         );
         let canonical = *answer.canonical();
-        let a_records = answers(reply, record_type::IPV4_ADDRESS);
+        let a_records = answers(reply, RecordType::IPV4_ADDRESS);
         for address in answer.ipv4_addresses() {
             assert!(
                 a_records
                     .iter()
-                    .any(|(owner, _, data)| *owner == canonical && data[..] == address.octets()[..]),
+                    .any(|r| r.name == canonical && r.data[..] == address.octets()[..]),
                 "an address that no A record for the canonical name carries"
             );
         }
         if canonical != *asked.name() {
-            let reached =
-                answers(reply, record_type::CANONICAL_NAME)
-                    .iter()
-                    .any(|(owner, at, data)| {
-                        *owner == *asked.name()
-                            && canonical_name_target(
-                                reply,
-                                &domain_name_system::Record {
-                                    name: *owner,
-                                    record_type: record_type::CANONICAL_NAME,
-                                    class: CLASS_IN,
-                                    ttl_seconds: 0,
-                                    data,
-                                    data_offset: *at,
-                                },
-                            )
-                            .is_ok()
-                    });
+            let reached = answers(reply, RecordType::CANONICAL_NAME)
+                .iter()
+                .any(|r| r.name == *asked.name() && canonical_name_target(reply, r).is_ok());
             assert!(
                 reached,
                 "a canonical name our name has no canonical name record to"

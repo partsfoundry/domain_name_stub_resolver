@@ -10,9 +10,9 @@
 use core::net::Ipv4Addr;
 
 use domain_name_system::{
-    CLASS_IN, Error, FLAG_TRUNCATED, Header, MAXIMUM_CHAIN, MAXIMUM_IPV4_ADDRESSES,
-    MAXIMUM_POINTERS, Name, Query, Reader, Reject, TcpReply, canonical_name_target, decode_name,
-    record_type,
+    Class, Error, Header, HeaderFlags, MAXIMUM_CHAIN, MAXIMUM_COMPRESSION_POINTERS,
+    MAXIMUM_IPV4_ADDRESSES, Name, Query, Reader, RecordType, ReplyError, ResponseCode, TcpReply,
+    canonical_name_target, decode_name,
 };
 
 /// `example.com` A, id 0x1111: two A records, owners compressed to the question.
@@ -60,7 +60,7 @@ fn a_real_canonical_name_is_followed_and_the_shortest_time_to_live_wins() {
 #[test]
 fn a_real_name_error_is_no_such_name() {
     let query = Query::new(0x3333, "nosuch.invalid").unwrap();
-    assert_eq!(query.accept(REAL_NXDOMAIN), Err(Reject::NoSuchName));
+    assert_eq!(query.accept(REAL_NXDOMAIN), Err(ReplyError::NoSuchName));
 }
 
 #[test]
@@ -98,15 +98,15 @@ impl Reply {
         let mut bytes = vec![0u8; 12];
         Header {
             id: OUR_ID,
-            flags: 0x8180,
+            flags: HeaderFlags::from(0x8180),
             question_count: 1,
             ..Header::default()
         }
         .write(&mut bytes)
         .unwrap();
         bytes.extend(wire(name));
-        bytes.extend(record_type::IPV4_ADDRESS.to_be_bytes());
-        bytes.extend(CLASS_IN.to_be_bytes());
+        bytes.extend(u16::from(RecordType::IPV4_ADDRESS).to_be_bytes());
+        bytes.extend(u16::from(Class::INTERNET).to_be_bytes());
         Reply { bytes }
     }
 
@@ -124,14 +124,14 @@ impl Reply {
     fn record(
         mut self,
         owner: &[u8],
-        record_type: u16,
-        class: u16,
+        record_type: RecordType,
+        class: Class,
         ttl_seconds: u32,
         data: &[u8],
     ) -> Reply {
         self.bytes.extend(owner);
-        self.bytes.extend(record_type.to_be_bytes());
-        self.bytes.extend(class.to_be_bytes());
+        self.bytes.extend(u16::from(record_type).to_be_bytes());
+        self.bytes.extend(u16::from(class).to_be_bytes());
         self.bytes.extend(ttl_seconds.to_be_bytes());
         self.bytes.extend((data.len() as u16).to_be_bytes());
         self.bytes.extend(data);
@@ -141,8 +141,8 @@ impl Reply {
     fn a(self, owner: &str, ipv4_address: [u8; 4]) -> Reply {
         self.record(
             &wire(owner),
-            record_type::IPV4_ADDRESS,
-            CLASS_IN,
+            RecordType::IPV4_ADDRESS,
+            Class::INTERNET,
             60,
             &ipv4_address,
         )
@@ -151,14 +151,14 @@ impl Reply {
     fn canonical_name(self, owner: &str, target: &str) -> Reply {
         self.record(
             &wire(owner),
-            record_type::CANONICAL_NAME,
-            CLASS_IN,
+            RecordType::CANONICAL_NAME,
+            Class::INTERNET,
             60,
             &wire(target),
         )
     }
 
-    fn judged(&self) -> Result<Vec<[u8; 4]>, Reject> {
+    fn judged(&self) -> Result<Vec<[u8; 4]>, ReplyError> {
         Query::new(OUR_ID, OURS)
             .unwrap()
             .accept(&self.bytes)
@@ -179,48 +179,48 @@ fn another_transaction_id_is_not_our_answer() {
     let r = Reply::to(OURS)
         .a(OURS, [10, 0, 2, 9])
         .set_header(|h| h.id ^= 0x0100);
-    assert_eq!(r.judged(), Err(Reject::IdMismatch));
+    assert_eq!(r.judged(), Err(ReplyError::IdMismatch));
 }
 
 #[test]
 fn a_query_or_another_opcode_is_not_a_response() {
     let query = Reply::to(OURS)
         .a(OURS, [10, 0, 2, 9])
-        .set_header(|h| h.flags &= !0x8000);
-    assert_eq!(query.judged(), Err(Reject::NotAResponse));
+        .set_header(|h| h.flags.remove(HeaderFlags::RESPONSE));
+    assert_eq!(query.judged(), Err(ReplyError::NotAResponse));
     let notify = Reply::to(OURS)
         .a(OURS, [10, 0, 2, 9])
-        .set_header(|h| h.flags |= 4 << 11);
-    assert_eq!(notify.judged(), Err(Reject::NotAResponse));
+        .set_header(|h| h.flags |= HeaderFlags::from(4 << 11));
+    assert_eq!(notify.judged(), Err(ReplyError::NotAResponse));
 }
 
 #[test]
 fn a_truncated_reply_says_so_rather_than_answering_from_half() {
     let r = Reply::to(OURS)
         .a(OURS, [10, 0, 2, 9])
-        .set_header(|h| h.flags |= FLAG_TRUNCATED);
-    assert_eq!(r.judged(), Err(Reject::Truncated));
+        .set_header(|h| h.flags |= HeaderFlags::TRUNCATED);
+    assert_eq!(r.judged(), Err(ReplyError::Truncated));
 }
 
 #[test]
 fn a_reply_to_some_other_question_is_refused() {
     let other_name = Reply::to("mirror.zone.test").a("mirror.zone.test", [10, 0, 2, 9]);
-    assert_eq!(other_name.judged(), Err(Reject::QuestionMismatch));
+    assert_eq!(other_name.judged(), Err(ReplyError::QuestionMismatch));
 
     let mut other_type = Reply::to(OURS).a(OURS, [10, 0, 2, 9]);
     let question_type_at = 12 + wire(OURS).len();
     other_type.bytes[question_type_at + 1] = 28; // AAAA
-    assert_eq!(other_type.judged(), Err(Reject::QuestionMismatch));
+    assert_eq!(other_type.judged(), Err(ReplyError::QuestionMismatch));
 
     let mut other_class = Reply::to(OURS).a(OURS, [10, 0, 2, 9]);
     other_class.bytes[question_type_at + 3] = 3; // CHAOS
-    assert_eq!(other_class.judged(), Err(Reject::QuestionMismatch));
+    assert_eq!(other_class.judged(), Err(ReplyError::QuestionMismatch));
 
     let two_questions = Reply::to(OURS).set_header(|h| h.question_count = 2);
-    assert_eq!(two_questions.judged(), Err(Reject::QuestionMismatch));
+    assert_eq!(two_questions.judged(), Err(ReplyError::QuestionMismatch));
 
     let no_question = Reply::to(OURS).set_header(|h| h.question_count = 0);
-    assert_eq!(no_question.judged(), Err(Reject::QuestionMismatch));
+    assert_eq!(no_question.judged(), Err(ReplyError::QuestionMismatch));
 }
 
 #[test]
@@ -231,20 +231,29 @@ fn a_question_echoed_in_another_case_is_still_ours() {
 
 #[test]
 fn response_codes_are_named_and_carried() {
-    let servfail = Reply::to(OURS).set_header(|h| h.flags |= 2);
-    assert_eq!(servfail.judged(), Err(Reject::ServerError(2)));
-    let refused = Reply::to(OURS).set_header(|h| h.flags |= 5);
-    assert_eq!(refused.judged(), Err(Reject::ServerError(5)));
-    let nxdomain = Reply::to(OURS).set_header(|h| h.flags |= 3);
-    assert_eq!(nxdomain.judged(), Err(Reject::NoSuchName));
+    let servfail = Reply::to(OURS).set_header(|h| h.flags |= HeaderFlags::from(2));
+    assert!(matches!(
+        servfail.judged(),
+        Err(ReplyError::ServerError { response_code, .. }) if u8::from(response_code) == 2
+    ));
+    let refused = Reply::to(OURS).set_header(|h| h.flags |= HeaderFlags::from(5));
+    assert!(matches!(
+        refused.judged(),
+        Err(ReplyError::ServerError { response_code, .. }) if u8::from(response_code) == 5
+    ));
+    let nxdomain = Reply::to(OURS).set_header(|h| h.flags |= HeaderFlags::from(3));
+    assert_eq!(nxdomain.judged(), Err(ReplyError::NoSuchName));
     // A server that could not read the query at all may send back no question, only a code.
     let formerr = Reply::to(OURS).set_header(|h| {
         h.question_count = 0;
-        h.flags |= 1;
+        h.flags |= HeaderFlags::from(1);
     });
-    assert_eq!(formerr.judged(), Err(Reject::ServerError(1)));
+    assert!(matches!(
+        formerr.judged(),
+        Err(ReplyError::ServerError { response_code, .. }) if u8::from(response_code) == 1
+    ));
     let header = formerr.header();
-    assert_eq!(header.response_code(), 1);
+    assert_eq!(u8::from(header.response_code()), 1);
 }
 
 #[test]
@@ -256,12 +265,12 @@ fn an_ipv4_address_for_another_name_is_never_taken() {
         .a(OURS, [10, 0, 2, 9]);
     assert_eq!(mixed.judged(), Ok(vec![[10, 0, 2, 9]]));
     let theirs_only = Reply::to(OURS).a("bank.test", [6, 6, 6, 6]);
-    assert_eq!(theirs_only.judged(), Err(Reject::NoIpv4Address));
+    assert_eq!(theirs_only.judged(), Err(ReplyError::NoIpv4Address));
 }
 
 #[test]
 fn an_empty_answer_section_is_no_ipv4_address() {
-    assert_eq!(Reply::to(OURS).judged(), Err(Reject::NoIpv4Address));
+    assert_eq!(Reply::to(OURS).judged(), Err(ReplyError::NoIpv4Address));
 }
 
 #[test]
@@ -296,7 +305,7 @@ fn a_canonical_name_loop_stops_at_the_chain_limit() {
     let r = Reply::to(OURS)
         .canonical_name(OURS, "b.zone.test")
         .canonical_name("b.zone.test", OURS);
-    assert_eq!(r.judged(), Err(Reject::ChainTooLong));
+    assert_eq!(r.judged(), Err(ReplyError::ChainTooLong));
 }
 
 #[test]
@@ -318,17 +327,26 @@ fn the_chain_limit_is_exactly_maximum_chain_links() {
         r.a(&names[links], [10, 0, 2, 9])
     };
     assert_eq!(chain(MAXIMUM_CHAIN).judged(), Ok(vec![[10, 0, 2, 9]]));
-    assert_eq!(chain(MAXIMUM_CHAIN + 1).judged(), Err(Reject::ChainTooLong));
+    assert_eq!(
+        chain(MAXIMUM_CHAIN + 1).judged(),
+        Err(ReplyError::ChainTooLong)
+    );
 }
 
 #[test]
 fn records_in_another_class_are_ignored() {
     let r = Reply::to(OURS)
-        .record(&wire(OURS), record_type::IPV4_ADDRESS, 3, 60, &[6, 6, 6, 6])
         .record(
             &wire(OURS),
-            record_type::CANONICAL_NAME,
-            3,
+            RecordType::IPV4_ADDRESS,
+            Class::from(3),
+            60,
+            &[6, 6, 6, 6],
+        )
+        .record(
+            &wire(OURS),
+            RecordType::CANONICAL_NAME,
+            Class::from(3),
             60,
             &wire("bank.test"),
         )
@@ -339,7 +357,13 @@ fn records_in_another_class_are_ignored() {
 #[test]
 fn other_record_types_are_ignored() {
     let r = Reply::to(OURS)
-        .record(&wire(OURS), 16, CLASS_IN, 60, b"\x05hello")
+        .record(
+            &wire(OURS),
+            RecordType::from(16),
+            Class::INTERNET,
+            60,
+            b"\x05hello",
+        )
         .a(OURS, [10, 0, 2, 9]);
     assert_eq!(r.judged(), Ok(vec![[10, 0, 2, 9]]));
 }
@@ -367,8 +391,8 @@ fn a_time_to_live_with_the_high_bit_set_is_zero() {
         let ipv4_address_only = Reply::to(OURS)
             .record(
                 &wire(OURS),
-                record_type::IPV4_ADDRESS,
-                CLASS_IN,
+                RecordType::IPV4_ADDRESS,
+                Class::INTERNET,
                 high,
                 &[10, 0, 2, 9],
             )
@@ -382,15 +406,15 @@ fn a_time_to_live_with_the_high_bit_set_is_zero() {
         let on_the_chain = Reply::to(OURS)
             .record(
                 &wire(OURS),
-                record_type::CANONICAL_NAME,
-                CLASS_IN,
+                RecordType::CANONICAL_NAME,
+                Class::INTERNET,
                 high,
                 &wire("o.zone.test"),
             )
             .record(
                 &wire("o.zone.test"),
-                record_type::IPV4_ADDRESS,
-                CLASS_IN,
+                RecordType::IPV4_ADDRESS,
+                Class::INTERNET,
                 300,
                 &[10, 0, 2, 9],
             )
@@ -406,8 +430,8 @@ fn a_time_to_live_with_the_high_bit_set_is_zero() {
     let largest = Reply::to(OURS)
         .record(
             &wire(OURS),
-            record_type::IPV4_ADDRESS,
-            CLASS_IN,
+            RecordType::IPV4_ADDRESS,
+            Class::INTERNET,
             0x7fff_ffff,
             &[10, 0, 2, 9],
         )
@@ -421,22 +445,22 @@ fn the_time_to_live_is_the_smallest_on_the_chain_and_among_the_ipv4_addresses() 
     let r = Reply::to(OURS)
         .record(
             &wire(OURS),
-            record_type::CANONICAL_NAME,
-            CLASS_IN,
+            RecordType::CANONICAL_NAME,
+            Class::INTERNET,
             500,
             &wire("o.zone.test"),
         )
         .record(
             &wire("o.zone.test"),
-            record_type::IPV4_ADDRESS,
-            CLASS_IN,
+            RecordType::IPV4_ADDRESS,
+            Class::INTERNET,
             90,
             &[10, 0, 2, 9],
         )
         .record(
             &wire("o.zone.test"),
-            record_type::IPV4_ADDRESS,
-            CLASS_IN,
+            RecordType::IPV4_ADDRESS,
+            Class::INTERNET,
             70,
             &[10, 0, 2, 8],
         );
@@ -445,15 +469,15 @@ fn the_time_to_live_is_the_smallest_on_the_chain_and_among_the_ipv4_addresses() 
     let short_chain = Reply::to(OURS)
         .record(
             &wire(OURS),
-            record_type::CANONICAL_NAME,
-            CLASS_IN,
+            RecordType::CANONICAL_NAME,
+            Class::INTERNET,
             5,
             &wire("o.zone.test"),
         )
         .record(
             &wire("o.zone.test"),
-            record_type::IPV4_ADDRESS,
-            CLASS_IN,
+            RecordType::IPV4_ADDRESS,
+            Class::INTERNET,
             90,
             &[10, 0, 2, 9],
         );
@@ -468,33 +492,36 @@ fn the_time_to_live_is_the_smallest_on_the_chain_and_among_the_ipv4_addresses() 
 fn one_malformed_answer_refuses_the_whole_reply() {
     let long_a = Reply::to(OURS).a(OURS, [10, 0, 2, 9]).record(
         &wire(OURS),
-        record_type::IPV4_ADDRESS,
-        CLASS_IN,
+        RecordType::IPV4_ADDRESS,
+        Class::INTERNET,
         60,
         &[1, 2, 3, 4, 5],
     );
-    assert_eq!(
+    assert!(matches!(
         long_a.judged(),
-        Err(Reject::Malformed(Error::BadRecordData))
-    );
+        Err(ReplyError::Malformed(Error::BadRecordData { .. }))
+    ));
 
     // A canonical name whose name runs past its own record's data.
     let mut spill = wire("o.zone.test");
     spill.truncate(3);
     let spilling = Reply::to(OURS).a(OURS, [10, 0, 2, 9]).record(
         &wire("x.test"),
-        record_type::CANONICAL_NAME,
-        CLASS_IN,
+        RecordType::CANONICAL_NAME,
+        Class::INTERNET,
         60,
         &spill,
     );
-    assert!(matches!(spilling.judged(), Err(Reject::Malformed(_))));
+    assert!(matches!(spilling.judged(), Err(ReplyError::Malformed(_))));
 
     // An answer count that promises one more record than the bytes hold.
     let short = Reply::to(OURS)
         .a(OURS, [10, 0, 2, 9])
         .set_header(|h| h.answer_count += 1);
-    assert_eq!(short.judged(), Err(Reject::Malformed(Error::Truncated)));
+    assert!(matches!(
+        short.judged(),
+        Err(ReplyError::Malformed(Error::Truncated { offset, .. })) if offset == short.bytes.len()
+    ));
 }
 
 #[test]
@@ -504,21 +531,31 @@ fn a_pointer_loop_in_an_answer_is_malformed_not_a_hang() {
     let pointer = (0xc000 | at).to_be_bytes();
     let r = Reply::to(OURS).record(
         &pointer,
-        record_type::IPV4_ADDRESS,
-        CLASS_IN,
+        RecordType::IPV4_ADDRESS,
+        Class::INTERNET,
         60,
         &[10, 0, 2, 9],
     );
-    assert_eq!(r.judged(), Err(Reject::Malformed(Error::PointerForward)));
+    assert!(matches!(
+        r.judged(),
+        Err(ReplyError::Malformed(Error::PointerForward { offset, .. })) if offset == at as usize
+    ));
 }
 
 #[test]
 fn a_reply_shorter_than_a_header_is_malformed() {
     let q = Query::new(OUR_ID, OURS).unwrap();
-    assert_eq!(q.accept(&[0xbe]), Err(Reject::Malformed(Error::Truncated)));
+    assert!(matches!(
+        q.accept(&[0xbe]),
+        Err(ReplyError::Malformed(Error::Truncated { offset: 0, .. }))
+    ));
     let mut cut = Reply::to(OURS).bytes;
     cut.truncate(14);
-    assert_eq!(q.accept(&cut), Err(Reject::Malformed(Error::Truncated)));
+    // The question's name begins after the 12-byte header, and its first label runs past the cut.
+    assert!(matches!(
+        q.accept(&cut),
+        Err(ReplyError::Malformed(Error::Truncated { offset: 12, .. }))
+    ));
 }
 
 // =================================================================================================
@@ -535,17 +572,43 @@ fn dotted_names_encode_and_refuse() {
     );
     let label63 = "a".repeat(63);
     assert!(Name::from_dotted(&label63).is_ok());
-    assert_eq!(Name::from_dotted(&"a".repeat(64)), Err(Error::LabelTooLong));
-    assert_eq!(Name::from_dotted(".zone"), Err(Error::BadLabel));
-    assert_eq!(Name::from_dotted("zone.."), Err(Error::BadLabel));
-    assert_eq!(Name::from_dotted("ni/fe"), Err(Error::BadCharacter));
-    assert_eq!(Name::from_dotted("nifé"), Err(Error::BadCharacter));
+    assert!(matches!(
+        Name::from_dotted(&format!("zone.{}", "a".repeat(64))),
+        Err(Error::LabelTooLong { offset: 5, .. })
+    ));
+    assert!(matches!(
+        Name::from_dotted(".zone"),
+        Err(Error::EmptyLabel { offset: 0, .. })
+    ));
+    assert!(matches!(
+        Name::from_dotted("zone.."),
+        Err(Error::EmptyLabel { offset: 5, .. })
+    ));
+    assert!(matches!(
+        Name::from_dotted("ni/fe"),
+        Err(Error::BadCharacter { offset: 2, .. })
+    ));
+    assert!(matches!(
+        Name::from_dotted("nifé"),
+        Err(Error::BadCharacter { offset: 3, .. })
+    ));
 
     // 255 bytes in wire form is the most there is: four 63-byte labels and the root is 257.
     let fits = format!("{l}.{l}.{l}.{}", "a".repeat(61), l = label63);
     assert_eq!(Name::from_dotted(&fits).unwrap().as_bytes().len(), 255);
+    // One byte more fills all 255 with labels, so the root label is the byte too many, and the
+    // refusal falls at the end of the text.
     let over = format!("{l}.{l}.{l}.{}", "a".repeat(62), l = label63);
-    assert_eq!(Name::from_dotted(&over), Err(Error::NameTooLong));
+    assert!(matches!(
+        Name::from_dotted(&over),
+        Err(Error::NameTooLong { offset, .. }) if offset == over.len()
+    ));
+    // A label that starts past the limit is refused where it begins.
+    let far_over = format!("{l}.{l}.{l}.{l}.a", l = label63);
+    assert!(matches!(
+        Name::from_dotted(&far_over),
+        Err(Error::NameTooLong { offset: 192, .. })
+    ));
 }
 
 #[test]
@@ -586,19 +649,34 @@ fn the_name_decoder_resumes_after_the_first_pointer() {
 
 #[test]
 fn the_name_decoder_refuses_what_is_not_a_name() {
-    assert_eq!(
-        decode_name(b"\xc0\x00", 0).err(),
-        Some(Error::PointerForward)
-    );
-    assert_eq!(
-        decode_name(b"\x00\xc0\x02", 1).err(),
-        Some(Error::PointerForward)
-    );
-    assert_eq!(decode_name(b"\x40", 0).err(), Some(Error::BadLabel));
-    assert_eq!(decode_name(b"\x80", 0).err(), Some(Error::BadLabel));
-    assert_eq!(decode_name(b"\x05ab", 0).err(), Some(Error::Truncated));
-    assert_eq!(decode_name(b"\xc0", 0).err(), Some(Error::Truncated));
-    assert_eq!(decode_name(b"", 0).err(), Some(Error::Truncated));
+    assert!(matches!(
+        decode_name(b"\xc0\x00", 0),
+        Err(Error::PointerForward { offset: 0, .. })
+    ));
+    assert!(matches!(
+        decode_name(b"\x00\xc0\x02", 1),
+        Err(Error::PointerForward { offset: 1, .. })
+    ));
+    assert!(matches!(
+        decode_name(b"\x03abc\x40", 0),
+        Err(Error::BadLabel { offset: 4, .. })
+    ));
+    assert!(matches!(
+        decode_name(b"\x80", 0),
+        Err(Error::BadLabel { offset: 0, .. })
+    ));
+    assert!(matches!(
+        decode_name(b"\x01a\x05ab", 0),
+        Err(Error::Truncated { offset: 2, .. })
+    ));
+    assert!(matches!(
+        decode_name(b"\xc0", 0),
+        Err(Error::Truncated { offset: 0, .. })
+    ));
+    assert!(matches!(
+        decode_name(b"", 0),
+        Err(Error::Truncated { offset: 0, .. })
+    ));
 }
 
 #[test]
@@ -613,10 +691,11 @@ fn a_name_longer_than_255_by_pointers_is_refused() {
         message.extend((0xc000 | previous).to_be_bytes());
         previous = here;
     }
-    assert_eq!(
-        decode_name(&message, previous as usize).err(),
-        Some(Error::NameTooLong)
-    );
+    // The fourth label read, the one at offset 67, takes the name past 255 bytes.
+    assert!(matches!(
+        decode_name(&message, previous as usize),
+        Err(Error::NameTooLong { offset: 67, .. })
+    ));
 }
 
 #[test]
@@ -625,7 +704,7 @@ fn a_canonical_name_target_reads_through_the_message() {
     let mut reader = Reader::new(reply).unwrap();
     reader.question().unwrap();
     let record = reader.record().unwrap();
-    assert_eq!(record.record_type, record_type::CANONICAL_NAME);
+    assert_eq!(record.record_type, RecordType::CANONICAL_NAME);
     assert_eq!(record.ttl_seconds, 1952);
     assert_eq!(
         canonical_name_target(reply, &record).unwrap(),
@@ -679,7 +758,10 @@ fn a_tcp_reply_reassembles_a_byte_at_a_time() {
     }
     assert_eq!(reply.message(), Some(&real[..]));
     assert_eq!(reply.feed(&[]), Ok(true));
-    assert_eq!(reply.feed(&[0]), Err(Error::Trailing));
+    assert!(matches!(
+        reply.feed(&[0]),
+        Err(Error::Trailing { offset, .. }) if offset == framed.len()
+    ));
 }
 
 #[test]
@@ -690,7 +772,10 @@ fn a_tcp_reply_refuses_more_than_it_holds_and_more_than_it_announced() {
 
     let mut buffer = [0u8; 8];
     let mut reply = TcpReply::new(&mut buffer);
-    assert_eq!(reply.feed(&[0, 2, 9, 9, 9]), Err(Error::Trailing));
+    assert!(matches!(
+        reply.feed(&[0, 2, 9, 9, 9]),
+        Err(Error::Trailing { offset: 4, .. })
+    ));
 
     let mut buffer = [0u8; 8];
     let mut reply = TcpReply::new(&mut buffer);
@@ -725,8 +810,8 @@ fn a_time_to_live_wider_than_sixteen_bits_reads_whole() {
     let bytes = Reply::to("zone.test")
         .record(
             &wire("zone.test"),
-            record_type::IPV4_ADDRESS,
-            CLASS_IN,
+            RecordType::IPV4_ADDRESS,
+            Class::INTERNET,
             0x0001_0002,
             &[10, 0, 0, 1],
         )
@@ -758,7 +843,10 @@ fn labels_that_fill_the_limit_exactly_are_not_too_long() {
         message.push(len);
         message.extend(vec![b'a'; len as usize]);
     }
-    assert_eq!(decode_name(&message, 0).err(), Some(Error::Truncated));
+    assert!(matches!(
+        decode_name(&message, 0),
+        Err(Error::Truncated { offset: 255, .. })
+    ));
 }
 
 #[test]
@@ -773,7 +861,10 @@ fn a_name_prints_and_parses_as_its_dotted_form() {
     assert_eq!(format!("{name}"), "packages.example.test");
     assert_eq!(format!("{name:?}"), "packages.example.test");
     assert_eq!(format!("{}", Name::root()), ".");
-    assert_eq!("a b".parse::<Name>(), Err(Error::BadCharacter));
+    assert!(matches!(
+        "a b".parse::<Name>(),
+        Err(Error::BadCharacter { offset: 1, .. })
+    ));
 }
 
 #[test]
@@ -783,7 +874,7 @@ fn the_sizes_the_crate_documents_are_the_sizes_it_has() {
     use domain_name_system::Answer;
     assert_eq!(size_of::<Name>(), 256);
     assert_eq!(size_of::<Answer>(), 296);
-    assert_eq!(size_of::<Result<Answer, Reject>>(), 300);
+    assert_eq!(size_of::<Result<Answer, ReplyError>>(), 304);
 }
 
 // =================================================================================================
@@ -805,14 +896,20 @@ fn pointer_chain(hops: usize) -> (Vec<u8>, usize) {
 }
 
 #[test]
-fn a_chain_of_exactly_maximum_pointers_decodes_and_one_more_is_refused() {
-    let (message, last) = pointer_chain(MAXIMUM_POINTERS);
+fn a_chain_of_exactly_maximum_compression_pointers_decodes_and_one_more_is_refused() {
+    let (message, last) = pointer_chain(MAXIMUM_COMPRESSION_POINTERS);
     let (name, resume) = decode_name(&message, last).unwrap();
     assert_eq!(name, Name::from_dotted(OURS).unwrap());
     assert_eq!(resume, last + 2);
 
-    let (message, last) = pointer_chain(MAXIMUM_POINTERS + 1);
-    assert_eq!(decode_name(&message, last), Err(Error::TooManyPointers));
+    let (message, last) = pointer_chain(MAXIMUM_COMPRESSION_POINTERS + 1);
+    // The chain is followed from its last pointer backwards, so the one past the bound is the
+    // first pointer written.
+    let first = Reply::to(OURS).bytes.len();
+    assert!(matches!(
+        decode_name(&message, last),
+        Err(Error::TooManyCompressionPointers { offset, .. }) if offset == first
+    ));
 }
 
 #[test]
@@ -860,30 +957,38 @@ fn a_maximum_size_reply_built_on_a_long_pointer_chain_is_refused_at_the_chain() 
         "a pointer cannot name an offset past 14 bits"
     );
     let owner = [0xc0 | (last >> 8) as u8, last as u8];
-    reply = reply.record(&[0xc0, 12], 16, CLASS_IN, 60, &data);
+    reply = reply.record(
+        &[0xc0, 12],
+        RecordType::from(16),
+        Class::INTERNET,
+        60,
+        &data,
+    );
     reply = reply.canonical_name(OURS, "b.zone.test");
     reply = reply.canonical_name("b.zone.test", "c.zone.test");
     while reply.bytes.len() + 16 <= 65_535 {
         reply = reply.record(
             &owner,
-            record_type::IPV4_ADDRESS,
-            CLASS_IN,
+            RecordType::IPV4_ADDRESS,
+            Class::INTERNET,
             60,
             &[10, 0, 2, 9],
         );
     }
     assert!(reply.bytes.len() > 65_000);
-    assert_eq!(
+    assert!(matches!(
         reply.judged(),
-        Err(Reject::Malformed(Error::TooManyPointers))
-    );
+        Err(ReplyError::Malformed(
+            Error::TooManyCompressionPointers { .. }
+        ))
+    ));
 }
 
 #[test]
 fn a_refusal_prints_and_chains_to_the_error_inside_it() {
     use std::error::Error as _;
 
-    let malformed = Reject::Malformed(Error::PointerForward);
+    let malformed = ReplyError::Malformed(decode_name(b"\x00\xc0\x01", 1).unwrap_err());
     assert_eq!(
         malformed.to_string(),
         "the reply is not a well-formed DNS message"
@@ -893,12 +998,16 @@ fn a_refusal_prints_and_chains_to_the_error_inside_it() {
         .expect("a malformed reply names its error");
     assert_eq!(
         source.to_string(),
-        "a compression pointer does not point strictly backwards"
+        "the compression pointer at offset 1 does not point strictly backwards"
     );
-    assert_eq!(source.downcast_ref::<Error>(), Some(&Error::PointerForward));
-    assert!(Reject::IdMismatch.source().is_none());
+    assert!(matches!(
+        source.downcast_ref::<Error>(),
+        Some(Error::PointerForward { offset: 1, .. })
+    ));
+    assert!(ReplyError::IdMismatch.source().is_none());
+    let servfail = Reply::to(OURS).set_header(|h| h.flags |= HeaderFlags::from(2));
     assert_eq!(
-        Reject::ServerError(2).to_string(),
+        servfail.judged().unwrap_err().to_string(),
         "the server answered with response code 2"
     );
 
@@ -909,7 +1018,7 @@ fn a_refusal_prints_and_chains_to_the_error_inside_it() {
     }
     assert_eq!(
         boxed().unwrap_err().to_string(),
-        "a label uses a reserved tag or is empty"
+        "the name has an empty label at offset 2"
     );
 }
 
@@ -920,14 +1029,12 @@ fn a_parsed_question_equals_the_one_sent_and_the_state_types_print_positions() {
     let n = query.request(&mut out).unwrap();
     let mut reader = Reader::new(&out[..n]).unwrap();
     let question = reader.question().unwrap();
-    assert_eq!(
-        question,
-        domain_name_system::Question {
-            name: *query.name(),
-            record_type: record_type::IPV4_ADDRESS,
-            class: CLASS_IN,
-        }
-    );
+    assert_eq!(question.name, *query.name());
+    assert_eq!(question.record_type, RecordType::IPV4_ADDRESS);
+    assert_eq!(question.class, Class::INTERNET);
+    // Equality covers every field: the same bytes read again give an equal question.
+    let mut again = Reader::new(&out[..n]).unwrap();
+    assert_eq!(again.question().unwrap(), question);
     assert_eq!(query, Query::for_name(7, *query.name()));
     assert!(format!("{reader:?}").contains(&format!("position: {n}, message_length: {n}")));
 
@@ -959,4 +1066,78 @@ fn names_equal_without_regard_to_case_are_one_key() {
     };
     assert_eq!(hash("Example.TEST"), hash("example.test"));
     assert_ne!(hash("example.test"), hash("example.text"));
+}
+
+#[test]
+fn wire_numbers_without_a_name_survive_the_round_trip() {
+    // Every value of each newtype converts in and back out unchanged.
+    for number in [0u16, 2, 16, 28, 255, 0xffff] {
+        assert_eq!(u16::from(RecordType::from(number)), number);
+        assert_eq!(u16::from(Class::from(number)), number);
+        assert_eq!(u16::from(HeaderFlags::from(number)), number);
+    }
+    for number in [0u8, 2, 5, 15, 0xff] {
+        assert_eq!(u8::from(ResponseCode::from(number)), number);
+    }
+
+    // A record of a type and class this crate does not name reads back as the bytes said.
+    let reply = Reply::to(OURS).record(
+        &wire(OURS),
+        RecordType::from(0x1234),
+        Class::from(0xfedc),
+        60,
+        b"x",
+    );
+    let mut reader = Reader::new(&reply.bytes).unwrap();
+    reader.question().unwrap();
+    let record = reader.record().unwrap();
+    assert_eq!(u16::from(record.record_type), 0x1234);
+    assert_eq!(u16::from(record.class), 0xfedc);
+    assert_eq!(format!("{:?}", record.record_type), "RecordType(4660)");
+
+    // Header flags with every bit set write and parse back whole, the reserved bits included.
+    let header = Header {
+        flags: HeaderFlags::from(0xffff),
+        ..Header::default()
+    };
+    let mut bytes = [0u8; 12];
+    header.write(&mut bytes).unwrap();
+    assert_eq!(
+        Header::parse(&bytes).unwrap().flags,
+        HeaderFlags::from(0xffff)
+    );
+    assert_eq!(
+        format!("{:?}", HeaderFlags::from(0xffff)),
+        "HeaderFlags(RESPONSE | TRUNCATED | RECURSION_DESIRED | 0x7cff)"
+    );
+    assert_eq!(format!("{:?}", HeaderFlags::empty()), "HeaderFlags(0x0000)");
+    assert_eq!(u8::from(Header::parse(&bytes).unwrap().response_code()), 15);
+}
+
+#[test]
+fn a_canonical_name_that_ends_short_of_its_data_is_refused_where_the_data_begins() {
+    // The data holds the root label and one byte more, so the name ends before the data does.
+    let reply = Reply::to(OURS).record(
+        &wire(OURS),
+        RecordType::CANONICAL_NAME,
+        Class::INTERNET,
+        60,
+        &[0, 0],
+    );
+    let mut reader = Reader::new(&reply.bytes).unwrap();
+    reader.question().unwrap();
+    let record = reader.record().unwrap();
+    assert!(matches!(
+        canonical_name_target(&reply.bytes, &record),
+        Err(Error::BadRecordData { offset, .. }) if offset == record.data_offset
+    ));
+    assert_eq!(
+        canonical_name_target(&reply.bytes, &record)
+            .unwrap_err()
+            .to_string(),
+        format!(
+            "the record data at offset {} is the wrong shape for its type",
+            record.data_offset
+        )
+    );
 }
