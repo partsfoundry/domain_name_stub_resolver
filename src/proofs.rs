@@ -18,9 +18,10 @@ const OUT: usize = 32;
 
 /// Falsification: replayable `falsifications/proofs.the_name_decoder_is_total_and_in_bounds.patch`
 /// **The name decoder never panics and never hangs, on any input.** For every 5-byte message and
-/// every starting offset, the engine returns (a pointer loop becomes `Error::PointerForward`), and on
+/// every starting offset, the engine returns (a pointer loop becomes `Error::PointerForward`). On
 /// success the resume offset lies inside the message and past where it started, and the written
-/// length lies inside the output.
+/// length lies inside the output. On refusal the error is one the decoder documents, and its offset
+/// lies inside the message or at its end.
 ///
 /// The unwind bound is the termination argument made concrete: each iteration consumes a label
 /// (advancing within at most `MESSAGE` bytes) or follows a pointer (and the fence strictly decreases, so
@@ -33,10 +34,27 @@ fn the_name_decoder_is_total_and_in_bounds() {
     kani::assume(off <= MESSAGE);
 
     let mut out = [0u8; OUT];
-    if let Ok((len, resume)) = decode_name_into(&message, off, &mut out) {
-        assert!(resume <= MESSAGE, "resume offset escaped the message");
-        assert!(resume > off, "the decoder consumed nothing");
-        assert!(len > 0 && len <= OUT, "written length escaped the output");
+    match decode_name_into(&message, off, &mut out) {
+        Ok((len, resume)) => {
+            assert!(resume <= MESSAGE, "resume offset escaped the message");
+            assert!(resume > off, "the decoder consumed nothing");
+            assert!(len > 0 && len <= OUT, "written length escaped the output");
+        }
+        Err(error) => {
+            let offset = match error {
+                Error::Truncated { offset }
+                | Error::BadLabel { offset }
+                | Error::NameTooLong { offset }
+                | Error::PointerForward { offset }
+                | Error::TooManyCompressionPointers { offset } => offset,
+                _ => panic!("the decoder refused with an error it never returns"),
+            };
+            // A refusal points into the message, or at its end when the message stops short.
+            assert!(
+                offset <= MESSAGE,
+                "the refusal's offset escaped the message"
+            );
+        }
     }
 }
 

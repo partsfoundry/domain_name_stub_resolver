@@ -49,7 +49,7 @@
 //!
 //! [`Name`] is 256 bytes and `Copy`, and [`Reader::record`] returns a [`Record`] by value, so
 //! [`Query::accept`] copies a name once per record on each of its three passes over the answer
-//! section. [`Answer`] is 296 bytes and `Result<Answer, ReplyError>` is 300, so a caller on a small
+//! section. [`Answer`] is 296 bytes and `Result<Answer, ReplyError>` is 304, so a caller on a small
 //! stack should count them beside its 514-byte buffer.
 
 #![no_std]
@@ -114,55 +114,139 @@ pub const MAXIMUM_IPV4_ADDRESSES: usize = 8;
 /// errors are a caller's mistake (a buffer too small, a name that cannot be one) and are reported
 /// rather than panicking, because a resolver must not be crashable by its own client's input.
 ///
-/// Non-exhaustive: Longer addresses or `EDNS` version 0 would add variants, so a caller matches with a
-/// wildcard arm.
+/// One enum serves the builders, the parsers and the TCP reassembly, because their refusals
+/// overlap: a name too long is refused both in dotted text and on the wire, and a buffer too small
+/// both when writing a query and when collecting a reply.
+///
+/// Each refusal that has a position carries it as `offset`, a byte offset. It counts from the start
+/// of the message for a refusal while decoding one, from the start of the text for a refusal of a
+/// dotted name, and from the start of the TCP stream, its two-byte length included, for
+/// [`Error::Trailing`]. [`Error::Overflow`] has no position: the whole buffer is too small.
+///
+/// Non-exhaustive: longer addresses or `EDNS` version 0 would add variants, so a caller matches with
+/// a wildcard arm. Each variant with fields is non-exhaustive too, so a later release may add a
+/// field: match one with `{ .. }`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Error {
     /// The input ends before the structure it promised.
-    Truncated,
-    /// A label length byte uses the reserved `0x40` or `0x80` tag bits, or a dotted name has an
-    /// empty label.
-    BadLabel,
+    #[non_exhaustive]
+    Truncated {
+        /// Where the structure that runs past the end begins: the header, a label's length byte, a
+        /// compression pointer, a fixed field or a record's data.
+        offset: usize,
+    },
+    /// A label length byte uses the reserved `0x40` or `0x80` tag bits.
+    #[non_exhaustive]
+    BadLabel {
+        /// Where the length byte sits.
+        offset: usize,
+    },
+    /// A dotted name has an empty label: two dots in a row, or a dot first.
+    #[non_exhaustive]
+    EmptyLabel {
+        /// Where the empty label sits in the text: the dot that ends it.
+        offset: usize,
+    },
     /// A label in a dotted name exceeds 63 bytes.
-    LabelTooLong,
+    #[non_exhaustive]
+    LabelTooLong {
+        /// Where the label begins in the text.
+        offset: usize,
+    },
     /// A name exceeds 255 bytes in wire form.
-    NameTooLong,
+    #[non_exhaustive]
+    NameTooLong {
+        /// Where the label that takes the name past 255 bytes begins: its length byte in a
+        /// message, or its first byte in dotted text. When the closing root label is the byte too
+        /// many, the root label's own position in a message, or the end of the text.
+        offset: usize,
+    },
     /// A dotted name holds a byte outside letters, digits, `-` and `_`.
-    BadCharacter,
+    #[non_exhaustive]
+    BadCharacter {
+        /// Where the first such byte sits in the text.
+        offset: usize,
+    },
     /// A compression pointer that does not point strictly backwards. Every message a correct encoder
     /// produces satisfies that (a pointer names an earlier name), and enforcing it is also what makes
     /// the decoder terminate on a pointer loop.
-    PointerForward,
+    #[non_exhaustive]
+    PointerForward {
+        /// Where the pointer sits.
+        offset: usize,
+    },
     /// A name that follows more than [`MAXIMUM_COMPRESSION_POINTERS`] compression pointers. Every
     /// correctly encoded name follows at most that many; the bound stops a chain of pointers from
     /// costing a full walk every time a name that ends in it is read.
-    TooManyCompressionPointers,
+    #[non_exhaustive]
+    TooManyCompressionPointers {
+        /// Where the first pointer past the bound sits.
+        offset: usize,
+    },
     /// A record's data is the wrong shape for its type: an A record that is not four bytes, or a
     /// canonical name whose name runs past its own record.
-    BadRecordData,
-    /// The output buffer is too small, or a TCP reply declares more than its buffer holds.
+    #[non_exhaustive]
+    BadRecordData {
+        /// Where the record's data begins.
+        offset: usize,
+    },
+    /// The buffer is too small for the message: an output buffer for a query, or the buffer a TCP
+    /// reply collects into, when the reply's length announces more than it holds.
     Overflow,
     /// A TCP reply carried bytes after the message its length announced.
-    Trailing,
+    #[non_exhaustive]
+    Trailing {
+        /// Where the first such byte falls in the stream, counting the two-byte length.
+        offset: usize,
+    },
 }
 
 /// One lowercase phrase per variant, with no trailing period, as the standard library's errors
-/// print, so a caller can embed it in a sentence of its own.
+/// print, so a caller can embed it in a sentence of its own. A refusal with a position names it.
 impl core::fmt::Display for Error {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.write_str(match self {
-            Error::Truncated => "the message ends before the structure it promised",
-            Error::BadLabel => "a label uses a reserved tag or is empty",
-            Error::LabelTooLong => "a label is longer than 63 bytes",
-            Error::NameTooLong => "a name is longer than 255 bytes in wire form",
-            Error::BadCharacter => "a name holds a byte outside letters, digits, `-` and `_`",
-            Error::PointerForward => "a compression pointer does not point strictly backwards",
-            Error::TooManyCompressionPointers => "a name follows too many compression pointers",
-            Error::BadRecordData => "a record's data is the wrong shape for its type",
-            Error::Overflow => "the buffer is too small for the message",
-            Error::Trailing => "bytes follow the message the TCP length announced",
-        })
+        match *self {
+            Error::Truncated { offset } => write!(
+                f,
+                "the message ends before the structure at offset {offset}"
+            ),
+            Error::BadLabel { offset } => write!(
+                f,
+                "the label length byte at offset {offset} uses a reserved tag"
+            ),
+            Error::EmptyLabel { offset } => {
+                write!(f, "the name has an empty label at offset {offset}")
+            }
+            Error::LabelTooLong { offset } => {
+                write!(f, "the label at offset {offset} is longer than 63 bytes")
+            }
+            Error::NameTooLong { offset } => write!(
+                f,
+                "the name passes 255 bytes in wire form at offset {offset}"
+            ),
+            Error::BadCharacter { offset } => write!(
+                f,
+                "the byte at offset {offset} is not a letter, a digit, `-` or `_`"
+            ),
+            Error::PointerForward { offset } => write!(
+                f,
+                "the compression pointer at offset {offset} does not point strictly backwards"
+            ),
+            Error::TooManyCompressionPointers { offset } => write!(
+                f,
+                "the compression pointer at offset {offset} is one more than a name may follow"
+            ),
+            Error::BadRecordData { offset } => write!(
+                f,
+                "the record data at offset {offset} is the wrong shape for its type"
+            ),
+            Error::Overflow => f.write_str("the buffer is too small for the message"),
+            Error::Trailing { offset } => write!(
+                f,
+                "bytes follow the message the TCP length announced, from offset {offset}"
+            ),
+        }
     }
 }
 
@@ -200,8 +284,14 @@ pub struct Header {
 
 impl Header {
     /// Decode the first 12 bytes of `message`.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Truncated`] at offset 0 when `message` is shorter than [`HEADER_BYTES`].
     pub fn parse(message: &[u8]) -> Result<Header> {
-        let b = message.get(..HEADER_BYTES).ok_or(Error::Truncated)?;
+        let b = message
+            .get(..HEADER_BYTES)
+            .ok_or(Error::Truncated { offset: 0 })?;
         let f = |i: usize| u16::from_be_bytes([b[i], b[i + 1]]);
         Ok(Header {
             id: f(0),
@@ -214,6 +304,10 @@ impl Header {
     }
 
     /// Encode into the first 12 bytes of `out`.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Overflow`] when `out` is shorter than [`HEADER_BYTES`].
     pub fn write(&self, out: &mut [u8]) -> Result<()> {
         let out = out.get_mut(..HEADER_BYTES).ok_or(Error::Overflow)?;
         let words = [
@@ -285,9 +379,24 @@ impl Name {
     ///
     /// let name = Name::from_dotted("example.test.").unwrap();
     /// assert_eq!(name.as_bytes(), b"\x07example\x04test\x00");
-    /// assert_eq!(Name::from_dotted("example..test"), Err(Error::BadLabel));
-    /// assert_eq!(Name::from_dotted("example test"), Err(Error::BadCharacter));
+    /// assert!(matches!(
+    ///     Name::from_dotted("example..test"),
+    ///     Err(Error::EmptyLabel { offset: 8, .. }),
+    /// ));
+    /// assert!(matches!(
+    ///     Name::from_dotted("example test"),
+    ///     Err(Error::BadCharacter { offset: 7, .. }),
+    /// ));
     /// ```
+    ///
+    /// # Errors
+    ///
+    /// Each carries its offset in `text`.
+    ///
+    /// - [`Error::EmptyLabel`] for two dots in a row, or a dot first (other than `"."` itself).
+    /// - [`Error::LabelTooLong`] for a label over [`MAXIMUM_LABEL_BYTES`].
+    /// - [`Error::BadCharacter`] for a byte outside the label alphabet.
+    /// - [`Error::NameTooLong`] when the wire form would pass [`MAXIMUM_NAME_BYTES`].
     pub fn from_dotted(text: &str) -> Result<Name> {
         Name::from_dotted_bytes(text.as_bytes())
     }
@@ -315,20 +424,20 @@ impl Name {
                 }
                 let label = &body[start..end];
                 if label.is_empty() {
-                    return Err(Error::BadLabel);
+                    return Err(Error::EmptyLabel { offset: start });
                 }
                 if label.len() > MAXIMUM_LABEL_BYTES {
-                    return Err(Error::LabelTooLong);
+                    return Err(Error::LabelTooLong { offset: start });
                 }
-                if !label
+                if let Some(at) = label
                     .iter()
-                    .all(|&b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+                    .position(|&b| !(b.is_ascii_alphanumeric() || b == b'-' || b == b'_'))
                 {
-                    return Err(Error::BadCharacter);
+                    return Err(Error::BadCharacter { offset: start + at });
                 }
-                out.push(label.len() as u8)?;
+                out.push(label.len() as u8, start)?;
                 for &b in label {
-                    out.push(b)?;
+                    out.push(b, start)?;
                 }
                 if end == body.len() {
                     break;
@@ -336,7 +445,7 @@ impl Name {
                 start = end + 1;
             }
         }
-        out.push(0)?;
+        out.push(0, text.len())?;
         Ok(out)
     }
 
@@ -373,11 +482,13 @@ impl Name {
         }
     }
 
-    fn push(&mut self, b: u8) -> Result<()> {
+    /// Append one wire byte, refusing with [`Error::NameTooLong`] at `offset` in the text when the
+    /// name is full.
+    fn push(&mut self, b: u8, offset: usize) -> Result<()> {
         let slot = self
             .bytes
             .get_mut(self.length_bytes as usize)
-            .ok_or(Error::NameTooLong)?;
+            .ok_or(Error::NameTooLong { offset })?;
         *slot = b;
         self.length_bytes += 1;
         Ok(())
@@ -461,9 +572,8 @@ impl core::fmt::Display for Name {
 /// Compression pointers must point **strictly backwards**, each target earlier than the last. That
 /// is what a correct encoder always produces, and it is the termination argument: the pointer
 /// budget strictly decreases and every label consumes bytes, so a pointer loop is an
-/// [`Error::PointerForward`] rather than a hang. A name that follows more than
-/// [`MAXIMUM_COMPRESSION_POINTERS`] pointers is an [`Error::TooManyCompressionPointers`].
-/// `src/proofs.rs` checks the termination claim with Kani.
+/// [`Error::PointerForward`] rather than a hang. `src/proofs.rs` checks the termination claim with
+/// Kani.
 ///
 /// # Examples
 ///
@@ -484,10 +594,16 @@ impl core::fmt::Display for Name {
 /// assert_eq!(resume, message.len()); // past the pointer, not past the name it points to
 ///
 /// // A pointer to itself is not strictly backwards.
-/// assert_eq!(decode_name(b"\xc0\x00", 0), Err(Error::PointerForward));
+/// assert!(matches!(decode_name(b"\xc0\x00", 0), Err(Error::PointerForward { offset: 0, .. })));
 /// # Ok(())
 /// # }
 /// ```
+///
+/// # Errors
+///
+/// [`Error::Truncated`], [`Error::BadLabel`], [`Error::PointerForward`],
+/// [`Error::TooManyCompressionPointers`] past [`MAXIMUM_COMPRESSION_POINTERS`] pointers, or
+/// [`Error::NameTooLong`] past [`MAXIMUM_NAME_BYTES`], each at its offset in `message`.
 pub fn decode_name(message: &[u8], off: usize) -> Result<(Name, usize)> {
     let mut out = Name {
         bytes: [0; MAXIMUM_NAME_BYTES],
@@ -516,19 +632,20 @@ pub(crate) fn decode_name_into(
     let mut fence = off;
     let mut pointers = 0usize;
     loop {
-        let b = *message.get(position).ok_or(Error::Truncated)?;
+        let truncated = Error::Truncated { offset: position };
+        let b = *message.get(position).ok_or(truncated)?;
         match b & 0xc0 {
             0xc0 => {
-                let b2 = *message.get(position + 1).ok_or(Error::Truncated)?;
+                let b2 = *message.get(position + 1).ok_or(truncated)?;
                 let target = ((b as usize & 0x3f) << 8) | b2 as usize;
                 if resume.is_none() {
                     resume = Some(position + 2);
                 }
                 if target >= fence {
-                    return Err(Error::PointerForward);
+                    return Err(Error::PointerForward { offset: position });
                 }
                 if pointers == MAXIMUM_COMPRESSION_POINTERS {
-                    return Err(Error::TooManyCompressionPointers);
+                    return Err(Error::TooManyCompressionPointers { offset: position });
                 }
                 pointers += 1;
                 fence = target;
@@ -537,7 +654,7 @@ pub(crate) fn decode_name_into(
             0x00 => {
                 if b == 0 {
                     if len >= out.len() {
-                        return Err(Error::NameTooLong);
+                        return Err(Error::NameTooLong { offset: position });
                     }
                     out[len] = 0;
                     return Ok((len + 1, resume.unwrap_or(position + 1)));
@@ -545,10 +662,10 @@ pub(crate) fn decode_name_into(
                 let l = b as usize;
                 let label = message
                     .get(position + 1..position + 1 + l)
-                    .ok_or(Error::Truncated)?;
+                    .ok_or(truncated)?;
                 let end = len + 1 + l;
                 if end > out.len() {
-                    return Err(Error::NameTooLong);
+                    return Err(Error::NameTooLong { offset: position });
                 }
                 out[len] = b;
                 out[len + 1..end].copy_from_slice(label);
@@ -556,7 +673,7 @@ pub(crate) fn decode_name_into(
                 position += 1 + l;
             }
             // 0x40 and 0x80 are reserved (`RFC 1035` section 4.1.4); nothing valid emits them.
-            _ => return Err(Error::BadLabel),
+            _ => return Err(Error::BadLabel { offset: position }),
         }
     }
 }
@@ -640,6 +757,10 @@ impl core::fmt::Debug for Reader<'_> {
 
 impl<'a> Reader<'a> {
     /// Start reading `message`, decoding its header.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Truncated`] at offset 0 when `message` is shorter than its header.
     pub fn new(message: &'a [u8]) -> Result<Reader<'a>> {
         Ok(Reader {
             header: Header::parse(message)?,
@@ -649,11 +770,19 @@ impl<'a> Reader<'a> {
     }
 
     fn u16_at(&self, off: usize) -> Result<u16> {
-        let b = self.message.get(off..off + 2).ok_or(Error::Truncated)?;
+        let b = self
+            .message
+            .get(off..off + 2)
+            .ok_or(Error::Truncated { offset: off })?;
         Ok(u16::from_be_bytes([b[0], b[1]]))
     }
 
     /// Read the next question.
+    ///
+    /// # Errors
+    ///
+    /// Any error of [`decode_name`] for the question's name, or [`Error::Truncated`] when its type
+    /// or class runs past the end, each at its offset in the message.
     pub fn question(&mut self) -> Result<Question> {
         let (name, off) = decode_name(self.message, self.off)?;
         let record_type = RecordType::from(self.u16_at(off)?);
@@ -667,6 +796,11 @@ impl<'a> Reader<'a> {
     }
 
     /// Read the next resource record.
+    ///
+    /// # Errors
+    ///
+    /// Any error of [`decode_name`] for the owner, or [`Error::Truncated`] when a fixed field or the
+    /// data runs past the end, each at its offset in the message.
     pub fn record(&mut self) -> Result<Record<'a>> {
         let (name, off) = decode_name(self.message, self.off)?;
         let record_type = RecordType::from(self.u16_at(off)?);
@@ -678,7 +812,9 @@ impl<'a> Reader<'a> {
         let data = self
             .message
             .get(data_offset..data_offset + rdlen)
-            .ok_or(Error::Truncated)?;
+            .ok_or(Error::Truncated {
+                offset: data_offset,
+            })?;
         self.off = data_offset + rdlen;
         Ok(Record {
             name,
@@ -693,12 +829,19 @@ impl<'a> Reader<'a> {
 
 /// A canonical name record's canonical name, decompressed against the whole message. The name must end
 /// inside the record's own data, though its pointers may reach back anywhere earlier.
+///
+/// # Errors
+///
+/// Any error of [`decode_name`], or [`Error::BadRecordData`] at the record's `data_offset` when the
+/// name does not end exactly where the record's data does.
 #[doc(alias = "canonical name")]
 #[doc(alias = "CNAME")]
 pub fn canonical_name_target(message: &[u8], record: &Record<'_>) -> Result<Name> {
     let (name, end) = decode_name(message, record.data_offset)?;
     if end != record.data_offset + record.data.len() {
-        return Err(Error::BadRecordData);
+        return Err(Error::BadRecordData {
+            offset: record.data_offset,
+        });
     }
     Ok(name)
 }
@@ -722,7 +865,8 @@ pub struct Query {
 /// order the checks run, so a log or a test can say which check refused it.
 ///
 /// The enum is exhaustive on purpose: a caller can match every refusal, and a new check is a major
-/// release.
+/// release. [`ReplyError::ServerError`] is non-exhaustive, so a later release may add a field to it:
+/// match it with `{ .. }`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReplyError {
     /// Not a DNS message, or its answer section is not.
@@ -740,7 +884,11 @@ pub enum ReplyError {
     /// The name does not exist (`NXDOMAIN`).
     NoSuchName,
     /// Any other nonzero response code, carried so a caller can report it.
-    ServerError(ResponseCode),
+    #[non_exhaustive]
+    ServerError {
+        /// The code the server answered with.
+        response_code: ResponseCode,
+    },
     /// The canonical name chain, followed only from our name, is longer than [`MAXIMUM_CHAIN`] links, or
     /// loops.
     ChainTooLong,
@@ -764,13 +912,11 @@ impl core::fmt::Display for ReplyError {
                 f.write_str("the reply does not echo the question asked")
             }
             ReplyError::NoSuchName => f.write_str("the name does not exist"),
-            ReplyError::ServerError(code) => {
-                write!(
-                    f,
-                    "the server answered with response code {}",
-                    u8::from(*code)
-                )
-            }
+            ReplyError::ServerError { response_code } => write!(
+                f,
+                "the server answered with response code {}",
+                u8::from(*response_code)
+            ),
             ReplyError::ChainTooLong => {
                 f.write_str("the canonical name chain is too long or loops")
             }
@@ -848,10 +994,17 @@ impl Query {
     /// assert_eq!(query.id(), 0x4e1f);
     /// assert_eq!(query.name(), &Name::from_dotted("packages.example.test")?);
     ///
-    /// assert_eq!(Query::new(1, "two words.test"), Err(Error::BadCharacter));
+    /// assert!(matches!(
+    ///     Query::new(1, "two words.test"),
+    ///     Err(Error::BadCharacter { offset: 3, .. }),
+    /// ));
     /// # Ok(())
     /// # }
     /// ```
+    ///
+    /// # Errors
+    ///
+    /// Any error of [`Name::from_dotted`], at its offset in `host`.
     pub fn new(id: u16, host: &str) -> Result<Query> {
         Ok(Query {
             id,
@@ -899,6 +1052,10 @@ impl Query {
     /// # Ok(())
     /// # }
     /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Overflow`] when `out` is shorter than the message, and nothing is written.
     pub fn request(&self, out: &mut [u8]) -> Result<usize> {
         let name = self.name.as_bytes();
         let len = HEADER_BYTES + name.len() + 4;
@@ -939,6 +1096,10 @@ impl Query {
     /// # Ok(())
     /// # }
     /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Overflow`] when `out` is shorter than the framed message.
     pub fn request_tcp(&self, out: &mut [u8]) -> Result<usize> {
         let body = out.get_mut(2..).ok_or(Error::Overflow)?;
         let n = self.request(body)?;
@@ -955,14 +1116,12 @@ impl Query {
     ///
     /// ```
     /// use core::net::Ipv4Addr;
-    ///
     /// use domain_name_system::{Query, ReplyError};
     ///
     /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
     /// let query = Query::new(0x4e1f, "packages.example.test")?;
     /// let mut request = [0u8; 512];
     /// let n = query.request(&mut request)?;
-    /// assert_eq!(&request[..2], &[0x4e, 0x1f]); // our transaction id
     ///
     /// // The reply: our header with QR and RA set, our question back, then one A record.
     /// let mut reply = request[..n].to_vec();
@@ -984,6 +1143,10 @@ impl Query {
     /// # Ok(())
     /// # }
     /// ```
+    ///
+    /// # Errors
+    ///
+    /// Any [`ReplyError`]: the first check, in the order its variants are declared, that refuses.
     pub fn accept(&self, reply: &[u8]) -> core::result::Result<Answer, ReplyError> {
         let mut reader = Reader::new(reply).map_err(ReplyError::Malformed)?;
         let h = reader.header;
@@ -1026,7 +1189,9 @@ impl Query {
             }
             match record.record_type {
                 RecordType::IPV4_ADDRESS if record.data.len() != 4 => {
-                    return Err(ReplyError::Malformed(Error::BadRecordData));
+                    return Err(ReplyError::Malformed(Error::BadRecordData {
+                        offset: record.data_offset,
+                    }));
                 }
                 RecordType::CANONICAL_NAME => {
                     canonical_name_target(reply, &record).map_err(ReplyError::Malformed)?;
@@ -1097,7 +1262,9 @@ fn response_code_reject(code: ResponseCode) -> ReplyError {
     if code == ResponseCode::NAME_ERROR {
         ReplyError::NoSuchName
     } else {
-        ReplyError::ServerError(code)
+        ReplyError::ServerError {
+            response_code: code,
+        }
     }
 }
 
@@ -1178,7 +1345,11 @@ impl<'a> TcpReply<'a> {
     /// assert!(!reply.feed(&[4, 0xaa])?);
     /// assert!(reply.feed(&[0xbb, 0xcc, 0xdd])?);
     /// assert_eq!(reply.message(), Some(&[0xaa, 0xbb, 0xcc, 0xdd][..]));
-    /// assert_eq!(reply.feed(&[0xee]), Err(Error::Trailing));
+    /// // The length and four bytes are six; a seventh is one too many.
+    /// assert!(matches!(
+    ///     reply.feed(&[0xee]),
+    ///     Err(Error::Trailing { offset: 6, .. }),
+    /// ));
     ///
     /// let mut small = [0u8; 8];
     /// let mut too_long = TcpReply::new(&mut small);
@@ -1186,10 +1357,16 @@ impl<'a> TcpReply<'a> {
     /// # Ok(())
     /// # }
     /// ```
+    ///
+    /// # Errors
+    ///
+    /// - [`Error::Trailing`] for a byte past the announced message, at its offset in the stream.
+    /// - [`Error::Overflow`] when the announced message does not fit the buffer, or the buffer is
+    ///   too small to hold even the two-byte length.
     pub fn feed(&mut self, mut bytes: &[u8]) -> Result<bool> {
         while !bytes.is_empty() {
             let limit = match self.wanted() {
-                Some(w) if self.have == w => return Err(Error::Trailing),
+                Some(w) if self.have == w => return Err(Error::Trailing { offset: w }),
                 Some(w) if w > self.buffer.len() => return Err(Error::Overflow),
                 Some(w) => w,
                 None => 2.min(self.buffer.len()),

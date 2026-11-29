@@ -7,16 +7,15 @@ server (or anyone forging one) can send.
 Expected to fail: the unwinding assertion, on a message whose pointer targets its own offset.
 
 diff --git a/src/lib.rs b/src/lib.rs
-index 10aee01..95360a8 100644
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -465,9 +465,6 @@ pub(crate) fn decode_name_into(
+@@ -641,9 +641,6 @@
                  if resume.is_none() {
                      resume = Some(position + 2);
                  }
 -                if target >= fence {
--                    return Err(Error::PointerForward);
+-                    return Err(Error::PointerForward { offset: position });
 -                }
                  if pointers == MAXIMUM_COMPRESSION_POINTERS {
-                     return Err(Error::TooManyCompressionPointers);
+                     return Err(Error::TooManyCompressionPointers { offset: position });
                  }

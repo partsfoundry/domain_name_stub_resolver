@@ -9,13 +9,13 @@ its start.
 diff --git a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -279,9 +279,6 @@
+@@ -423,9 +423,6 @@
                      end += 1;
                  }
                  let label = &body[start..end];
 -                if label.is_empty() {
--                    return Err(Error::BadLabel);
+-                    return Err(Error::EmptyLabel { offset: start });
 -                }
                  if label.len() > MAXIMUM_LABEL_BYTES {
-                     return Err(Error::LabelTooLong);
+                     return Err(Error::LabelTooLong { offset: start });
                  }

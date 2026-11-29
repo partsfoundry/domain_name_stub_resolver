@@ -5,6 +5,15 @@ sentence beside it.
 
 ## Unreleased
 
+- Breaking: the error types follow decision 0329. Each `Error` refusal that has a position carries
+  it as `offset`, a byte offset into the message, the dotted text or the Transmission Control
+  Protocol (TCP) stream; `Overflow` alone has none. Each variant with a field is `#[non_exhaustive]`, so a caller matches it with
+  `{ .. }`. `BadLabel` keeps its one cause, a reserved tag on the wire, and the new `EmptyLabel`
+  takes the other, an empty label in dotted text. `ReplyError::ServerError` names its field
+  `response_code`, and it too is `#[non_exhaustive]`. `Display` names the offset. Every fallible
+  public function has an `# Errors` section listing what it returns. `Error` grows from one byte
+  to sixteen, and `Result<Answer, ReplyError>` from 300 bytes to 304.
+
 - Breaking: `Reject` takes the ratified name `ReplyError`, so that the error types' names end
   in `Error` as decision 0329 asks. It stays exhaustive.
 
