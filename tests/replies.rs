@@ -10,9 +10,8 @@
 use core::net::Ipv4Addr;
 
 use domain_name_system::{
-    CLASS_IN, Error, FLAG_TRUNCATED, Header, MAXIMUM_CHAIN, MAXIMUM_IPV4_ADDRESSES,
-    MAXIMUM_POINTERS, Name, Query, Reader, Reject, TcpReply, canonical_name_target, decode_name,
-    record_type,
+    Class, Error, Flags, Header, MAXIMUM_CHAIN, MAXIMUM_IPV4_ADDRESSES, MAXIMUM_POINTERS, Name,
+    Query, Reader, RecordType, Reject, ResponseCode, TcpReply, canonical_name_target, decode_name,
 };
 
 /// `example.com` A, id 0x1111: two A records, owners compressed to the question.
@@ -98,15 +97,15 @@ impl Reply {
         let mut bytes = vec![0u8; 12];
         Header {
             id: OUR_ID,
-            flags: 0x8180,
+            flags: Flags::from(0x8180),
             question_count: 1,
             ..Header::default()
         }
         .write(&mut bytes)
         .unwrap();
         bytes.extend(wire(name));
-        bytes.extend(record_type::IPV4_ADDRESS.to_be_bytes());
-        bytes.extend(CLASS_IN.to_be_bytes());
+        bytes.extend(u16::from(RecordType::IPV4_ADDRESS).to_be_bytes());
+        bytes.extend(u16::from(Class::IN).to_be_bytes());
         Reply { bytes }
     }
 
@@ -124,14 +123,14 @@ impl Reply {
     fn record(
         mut self,
         owner: &[u8],
-        record_type: u16,
-        class: u16,
+        record_type: RecordType,
+        class: Class,
         ttl_seconds: u32,
         data: &[u8],
     ) -> Reply {
         self.bytes.extend(owner);
-        self.bytes.extend(record_type.to_be_bytes());
-        self.bytes.extend(class.to_be_bytes());
+        self.bytes.extend(u16::from(record_type).to_be_bytes());
+        self.bytes.extend(u16::from(class).to_be_bytes());
         self.bytes.extend(ttl_seconds.to_be_bytes());
         self.bytes.extend((data.len() as u16).to_be_bytes());
         self.bytes.extend(data);
@@ -141,8 +140,8 @@ impl Reply {
     fn a(self, owner: &str, ipv4_address: [u8; 4]) -> Reply {
         self.record(
             &wire(owner),
-            record_type::IPV4_ADDRESS,
-            CLASS_IN,
+            RecordType::IPV4_ADDRESS,
+            Class::IN,
             60,
             &ipv4_address,
         )
@@ -151,8 +150,8 @@ impl Reply {
     fn canonical_name(self, owner: &str, target: &str) -> Reply {
         self.record(
             &wire(owner),
-            record_type::CANONICAL_NAME,
-            CLASS_IN,
+            RecordType::CANONICAL_NAME,
+            Class::IN,
             60,
             &wire(target),
         )
@@ -186,11 +185,11 @@ fn another_transaction_id_is_not_our_answer() {
 fn a_query_or_another_opcode_is_not_a_response() {
     let query = Reply::to(OURS)
         .a(OURS, [10, 0, 2, 9])
-        .set_header(|h| h.flags &= !0x8000);
+        .set_header(|h| h.flags.remove(Flags::RESPONSE));
     assert_eq!(query.judged(), Err(Reject::NotAResponse));
     let notify = Reply::to(OURS)
         .a(OURS, [10, 0, 2, 9])
-        .set_header(|h| h.flags |= 4 << 11);
+        .set_header(|h| h.flags |= Flags::from(4 << 11));
     assert_eq!(notify.judged(), Err(Reject::NotAResponse));
 }
 
@@ -198,7 +197,7 @@ fn a_query_or_another_opcode_is_not_a_response() {
 fn a_truncated_reply_says_so_rather_than_answering_from_half() {
     let r = Reply::to(OURS)
         .a(OURS, [10, 0, 2, 9])
-        .set_header(|h| h.flags |= FLAG_TRUNCATED);
+        .set_header(|h| h.flags |= Flags::TRUNCATED);
     assert_eq!(r.judged(), Err(Reject::Truncated));
 }
 
@@ -231,20 +230,29 @@ fn a_question_echoed_in_another_case_is_still_ours() {
 
 #[test]
 fn response_codes_are_named_and_carried() {
-    let servfail = Reply::to(OURS).set_header(|h| h.flags |= 2);
-    assert_eq!(servfail.judged(), Err(Reject::ServerError(2)));
-    let refused = Reply::to(OURS).set_header(|h| h.flags |= 5);
-    assert_eq!(refused.judged(), Err(Reject::ServerError(5)));
-    let nxdomain = Reply::to(OURS).set_header(|h| h.flags |= 3);
+    let servfail = Reply::to(OURS).set_header(|h| h.flags |= Flags::from(2));
+    assert_eq!(
+        servfail.judged(),
+        Err(Reject::ServerError(ResponseCode::from(2)))
+    );
+    let refused = Reply::to(OURS).set_header(|h| h.flags |= Flags::from(5));
+    assert_eq!(
+        refused.judged(),
+        Err(Reject::ServerError(ResponseCode::from(5)))
+    );
+    let nxdomain = Reply::to(OURS).set_header(|h| h.flags |= Flags::from(3));
     assert_eq!(nxdomain.judged(), Err(Reject::NoSuchName));
     // A server that could not read the query at all may send back no question, only a code.
     let formerr = Reply::to(OURS).set_header(|h| {
         h.question_count = 0;
-        h.flags |= 1;
+        h.flags |= Flags::from(1);
     });
-    assert_eq!(formerr.judged(), Err(Reject::ServerError(1)));
+    assert_eq!(
+        formerr.judged(),
+        Err(Reject::ServerError(ResponseCode::from(1)))
+    );
     let header = formerr.header();
-    assert_eq!(header.response_code(), 1);
+    assert_eq!(u8::from(header.response_code()), 1);
 }
 
 #[test]
@@ -324,11 +332,17 @@ fn the_chain_limit_is_exactly_maximum_chain_links() {
 #[test]
 fn records_in_another_class_are_ignored() {
     let r = Reply::to(OURS)
-        .record(&wire(OURS), record_type::IPV4_ADDRESS, 3, 60, &[6, 6, 6, 6])
         .record(
             &wire(OURS),
-            record_type::CANONICAL_NAME,
-            3,
+            RecordType::IPV4_ADDRESS,
+            Class::from(3),
+            60,
+            &[6, 6, 6, 6],
+        )
+        .record(
+            &wire(OURS),
+            RecordType::CANONICAL_NAME,
+            Class::from(3),
             60,
             &wire("bank.test"),
         )
@@ -339,7 +353,13 @@ fn records_in_another_class_are_ignored() {
 #[test]
 fn other_record_types_are_ignored() {
     let r = Reply::to(OURS)
-        .record(&wire(OURS), 16, CLASS_IN, 60, b"\x05hello")
+        .record(
+            &wire(OURS),
+            RecordType::from(16),
+            Class::IN,
+            60,
+            b"\x05hello",
+        )
         .a(OURS, [10, 0, 2, 9]);
     assert_eq!(r.judged(), Ok(vec![[10, 0, 2, 9]]));
 }
@@ -367,8 +387,8 @@ fn a_time_to_live_with_the_high_bit_set_is_zero() {
         let ipv4_address_only = Reply::to(OURS)
             .record(
                 &wire(OURS),
-                record_type::IPV4_ADDRESS,
-                CLASS_IN,
+                RecordType::IPV4_ADDRESS,
+                Class::IN,
                 high,
                 &[10, 0, 2, 9],
             )
@@ -382,15 +402,15 @@ fn a_time_to_live_with_the_high_bit_set_is_zero() {
         let on_the_chain = Reply::to(OURS)
             .record(
                 &wire(OURS),
-                record_type::CANONICAL_NAME,
-                CLASS_IN,
+                RecordType::CANONICAL_NAME,
+                Class::IN,
                 high,
                 &wire("o.zone.test"),
             )
             .record(
                 &wire("o.zone.test"),
-                record_type::IPV4_ADDRESS,
-                CLASS_IN,
+                RecordType::IPV4_ADDRESS,
+                Class::IN,
                 300,
                 &[10, 0, 2, 9],
             )
@@ -406,8 +426,8 @@ fn a_time_to_live_with_the_high_bit_set_is_zero() {
     let largest = Reply::to(OURS)
         .record(
             &wire(OURS),
-            record_type::IPV4_ADDRESS,
-            CLASS_IN,
+            RecordType::IPV4_ADDRESS,
+            Class::IN,
             0x7fff_ffff,
             &[10, 0, 2, 9],
         )
@@ -421,22 +441,22 @@ fn the_time_to_live_is_the_smallest_on_the_chain_and_among_the_ipv4_addresses() 
     let r = Reply::to(OURS)
         .record(
             &wire(OURS),
-            record_type::CANONICAL_NAME,
-            CLASS_IN,
+            RecordType::CANONICAL_NAME,
+            Class::IN,
             500,
             &wire("o.zone.test"),
         )
         .record(
             &wire("o.zone.test"),
-            record_type::IPV4_ADDRESS,
-            CLASS_IN,
+            RecordType::IPV4_ADDRESS,
+            Class::IN,
             90,
             &[10, 0, 2, 9],
         )
         .record(
             &wire("o.zone.test"),
-            record_type::IPV4_ADDRESS,
-            CLASS_IN,
+            RecordType::IPV4_ADDRESS,
+            Class::IN,
             70,
             &[10, 0, 2, 8],
         );
@@ -445,15 +465,15 @@ fn the_time_to_live_is_the_smallest_on_the_chain_and_among_the_ipv4_addresses() 
     let short_chain = Reply::to(OURS)
         .record(
             &wire(OURS),
-            record_type::CANONICAL_NAME,
-            CLASS_IN,
+            RecordType::CANONICAL_NAME,
+            Class::IN,
             5,
             &wire("o.zone.test"),
         )
         .record(
             &wire("o.zone.test"),
-            record_type::IPV4_ADDRESS,
-            CLASS_IN,
+            RecordType::IPV4_ADDRESS,
+            Class::IN,
             90,
             &[10, 0, 2, 9],
         );
@@ -468,8 +488,8 @@ fn the_time_to_live_is_the_smallest_on_the_chain_and_among_the_ipv4_addresses() 
 fn one_malformed_answer_refuses_the_whole_reply() {
     let long_a = Reply::to(OURS).a(OURS, [10, 0, 2, 9]).record(
         &wire(OURS),
-        record_type::IPV4_ADDRESS,
-        CLASS_IN,
+        RecordType::IPV4_ADDRESS,
+        Class::IN,
         60,
         &[1, 2, 3, 4, 5],
     );
@@ -483,8 +503,8 @@ fn one_malformed_answer_refuses_the_whole_reply() {
     spill.truncate(3);
     let spilling = Reply::to(OURS).a(OURS, [10, 0, 2, 9]).record(
         &wire("x.test"),
-        record_type::CANONICAL_NAME,
-        CLASS_IN,
+        RecordType::CANONICAL_NAME,
+        Class::IN,
         60,
         &spill,
     );
@@ -504,8 +524,8 @@ fn a_pointer_loop_in_an_answer_is_malformed_not_a_hang() {
     let pointer = (0xc000 | at).to_be_bytes();
     let r = Reply::to(OURS).record(
         &pointer,
-        record_type::IPV4_ADDRESS,
-        CLASS_IN,
+        RecordType::IPV4_ADDRESS,
+        Class::IN,
         60,
         &[10, 0, 2, 9],
     );
@@ -625,7 +645,7 @@ fn a_canonical_name_target_reads_through_the_message() {
     let mut reader = Reader::new(reply).unwrap();
     reader.question().unwrap();
     let record = reader.record().unwrap();
-    assert_eq!(record.record_type, record_type::CANONICAL_NAME);
+    assert_eq!(record.record_type, RecordType::CANONICAL_NAME);
     assert_eq!(record.ttl_seconds, 1952);
     assert_eq!(
         canonical_name_target(reply, &record).unwrap(),
@@ -725,8 +745,8 @@ fn a_time_to_live_wider_than_sixteen_bits_reads_whole() {
     let bytes = Reply::to("zone.test")
         .record(
             &wire("zone.test"),
-            record_type::IPV4_ADDRESS,
-            CLASS_IN,
+            RecordType::IPV4_ADDRESS,
+            Class::IN,
             0x0001_0002,
             &[10, 0, 0, 1],
         )
@@ -860,14 +880,14 @@ fn a_maximum_size_reply_built_on_a_long_pointer_chain_is_refused_at_the_chain() 
         "a pointer cannot name an offset past 14 bits"
     );
     let owner = [0xc0 | (last >> 8) as u8, last as u8];
-    reply = reply.record(&[0xc0, 12], 16, CLASS_IN, 60, &data);
+    reply = reply.record(&[0xc0, 12], RecordType::from(16), Class::IN, 60, &data);
     reply = reply.canonical_name(OURS, "b.zone.test");
     reply = reply.canonical_name("b.zone.test", "c.zone.test");
     while reply.bytes.len() + 16 <= 65_535 {
         reply = reply.record(
             &owner,
-            record_type::IPV4_ADDRESS,
-            CLASS_IN,
+            RecordType::IPV4_ADDRESS,
+            Class::IN,
             60,
             &[10, 0, 2, 9],
         );
@@ -898,7 +918,7 @@ fn a_refusal_prints_and_chains_to_the_error_inside_it() {
     assert_eq!(source.downcast_ref::<Error>(), Some(&Error::PointerForward));
     assert!(Reject::IdMismatch.source().is_none());
     assert_eq!(
-        Reject::ServerError(2).to_string(),
+        Reject::ServerError(ResponseCode::from(2)).to_string(),
         "the server answered with response code 2"
     );
 
@@ -921,8 +941,8 @@ fn a_parsed_question_equals_the_one_sent_and_the_state_types_print_positions() {
     let mut reader = Reader::new(&out[..n]).unwrap();
     let question = reader.question().unwrap();
     assert_eq!(question.name, *query.name());
-    assert_eq!(question.record_type, record_type::IPV4_ADDRESS);
-    assert_eq!(question.class, CLASS_IN);
+    assert_eq!(question.record_type, RecordType::IPV4_ADDRESS);
+    assert_eq!(question.class, Class::IN);
     // Equality covers every field: the same bytes read again give an equal question.
     let mut again = Reader::new(&out[..n]).unwrap();
     assert_eq!(again.question().unwrap(), question);
@@ -957,4 +977,47 @@ fn names_equal_without_regard_to_case_are_one_key() {
     };
     assert_eq!(hash("Example.TEST"), hash("example.test"));
     assert_ne!(hash("example.test"), hash("example.text"));
+}
+
+#[test]
+fn wire_numbers_without_a_name_survive_the_round_trip() {
+    // Every value of each newtype converts in and back out unchanged.
+    for number in [0u16, 2, 16, 28, 255, 0xffff] {
+        assert_eq!(u16::from(RecordType::from(number)), number);
+        assert_eq!(u16::from(Class::from(number)), number);
+        assert_eq!(u16::from(Flags::from(number)), number);
+    }
+    for number in [0u8, 2, 5, 15, 0xff] {
+        assert_eq!(u8::from(ResponseCode::from(number)), number);
+    }
+
+    // A record of a type and class this crate does not name reads back as the bytes said.
+    let reply = Reply::to(OURS).record(
+        &wire(OURS),
+        RecordType::from(0x1234),
+        Class::from(0xfedc),
+        60,
+        b"x",
+    );
+    let mut reader = Reader::new(&reply.bytes).unwrap();
+    reader.question().unwrap();
+    let record = reader.record().unwrap();
+    assert_eq!(u16::from(record.record_type), 0x1234);
+    assert_eq!(u16::from(record.class), 0xfedc);
+    assert_eq!(format!("{:?}", record.record_type), "RecordType(4660)");
+
+    // Header flags with every bit set write and parse back whole, the reserved bits included.
+    let header = Header {
+        flags: Flags::from(0xffff),
+        ..Header::default()
+    };
+    let mut bytes = [0u8; 12];
+    header.write(&mut bytes).unwrap();
+    assert_eq!(Header::parse(&bytes).unwrap().flags, Flags::from(0xffff));
+    assert_eq!(
+        format!("{:?}", Flags::from(0xffff)),
+        "Flags(RESPONSE | TRUNCATED | RECURSION_DESIRED | 0x7cff)"
+    );
+    assert_eq!(format!("{:?}", Flags::empty()), "Flags(0x0000)");
+    assert_eq!(u8::from(Header::parse(&bytes).unwrap().response_code()), 15);
 }

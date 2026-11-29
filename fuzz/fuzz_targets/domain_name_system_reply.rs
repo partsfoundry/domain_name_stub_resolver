@@ -19,8 +19,8 @@
 #![no_main]
 
 use domain_name_system::{
-    CLASS_IN, Header, MAXIMUM_IPV4_ADDRESSES, Name, Query, Reader, Record, TcpReply,
-    canonical_name_target, decode_name, record_type,
+    Class, Header, MAXIMUM_IPV4_ADDRESSES, Name, Query, Reader, Record, RecordType, TcpReply,
+    canonical_name_target, decode_name,
 };
 use libfuzzer_sys::fuzz_target;
 
@@ -43,7 +43,7 @@ fn dotted(name: &Name) -> Option<String> {
 }
 
 /// Every class-`IN` record of `record_type` in the answer section.
-fn answers(reply: &[u8], record_type: u16) -> Vec<Record<'_>> {
+fn answers(reply: &[u8], record_type: RecordType) -> Vec<Record<'_>> {
     let mut found = Vec::new();
     let Ok(mut reader) = Reader::new(reply) else {
         return found;
@@ -58,7 +58,7 @@ fn answers(reply: &[u8], record_type: u16) -> Vec<Record<'_>> {
         let Ok(r) = reader.record() else {
             return found;
         };
-        if r.class == CLASS_IN && r.record_type == record_type {
+        if r.class == Class::IN && r.record_type == record_type {
             found.push(r);
         }
     }
@@ -89,7 +89,7 @@ fuzz_target!(|reply: &[u8]| {
                 && answer.ipv4_addresses().len() <= MAXIMUM_IPV4_ADDRESSES
         );
         let canonical = *answer.canonical();
-        let a_records = answers(reply, record_type::IPV4_ADDRESS);
+        let a_records = answers(reply, RecordType::IPV4_ADDRESS);
         for address in answer.ipv4_addresses() {
             assert!(
                 a_records
@@ -99,7 +99,7 @@ fuzz_target!(|reply: &[u8]| {
             );
         }
         if canonical != *asked.name() {
-            let reached = answers(reply, record_type::CANONICAL_NAME)
+            let reached = answers(reply, RecordType::CANONICAL_NAME)
                 .iter()
                 .any(|r| r.name == *asked.name() && canonical_name_target(reply, r).is_ok());
             assert!(

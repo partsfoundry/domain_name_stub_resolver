@@ -41,14 +41,15 @@ fn the_name_decoder_is_total_and_in_bounds() {
 }
 
 /// Falsification: replayable `falsifications/proofs.the_header_round_trips_on_every_value.patch`
-/// **The header codec round-trips on every field value.** Six `u16`s in, the same six out. Every
+/// **The header codec round-trips on every field value.** Six sixteen-bit fields in, the same six
+/// out, the flags among them as any `u16` the wire can carry. Every
 /// decision `Query::accept` makes hangs off these fields, the transaction id first.
 #[kani::proof]
 #[kani::unwind(8)]
 fn the_header_round_trips_on_every_value() {
     let h = Header {
         id: kani::any(),
-        flags: kani::any(),
+        flags: Flags::from(kani::any::<u16>()),
         question_count: kani::any(),
         answer_count: kani::any(),
         authority_count: kani::any(),

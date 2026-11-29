@@ -58,6 +58,9 @@ use core::net::Ipv4Addr;
 
 #[cfg(kani)]
 mod proofs;
+mod wire_numbers;
+
+pub use wire_numbers::{Class, Flags, RecordType, ResponseCode};
 
 /// The README's examples, run by `cargo test` so that the text a reader meets first still compiles.
 #[cfg(doctest)]
@@ -68,7 +71,7 @@ struct ReadmeDoctests;
 pub const PORT: u16 = 53;
 
 /// The largest message `RFC 1035` lets travel over the User Datagram Protocol (UDP) without `EDNS`
-/// (section 4.2.1). A reply that would be larger arrives truncated, with [`FLAG_TRUNCATED`] set.
+/// (section 4.2.1). A reply that would be larger arrives truncated, with [`Flags::TRUNCATED`] set.
 pub const MAXIMUM_UDP_MESSAGE_BYTES: usize = 512;
 
 /// The largest message `RFC 7766` lets travel over TCP: its two-byte length prefix counts up to
@@ -82,45 +85,6 @@ pub const MAXIMUM_LABEL_BYTES: usize = 63;
 
 /// The header every DNS message starts with.
 pub const HEADER_BYTES: usize = 12;
-
-/// The response bit: set in a reply.
-#[doc(alias = "QR")]
-pub const FLAG_RESPONSE: u16 = 0x8000;
-/// The operation code field. A standard query has operation code 0.
-#[doc(alias = "OPCODE")]
-pub const OPERATION_CODE_MASK: u16 = 0x7800;
-/// Truncated: the server had more to say than the transport carried.
-#[doc(alias = "TC")]
-pub const FLAG_TRUNCATED: u16 = 0x0200;
-/// Recursion desired. A stub resolver always sets it, because it asks a recursive server to do the
-/// walk from the root that a stub does not.
-#[doc(alias = "RD")]
-pub const FLAG_RECURSION_DESIRED: u16 = 0x0100;
-/// The response code field, the low four bits of the flags.
-#[doc(alias = "RCODE")]
-pub const RESPONSE_CODE_MASK: u16 = 0x000f;
-
-/// The response code a server sends for a name that does not exist (`RFC 1035`'s "Name Error").
-#[doc(alias = "RCODE")]
-#[doc(alias = "NXDOMAIN")]
-pub const RESPONSE_CODE_NAME_ERROR: u8 = 3;
-
-/// Record types this crate reads.
-pub mod record_type {
-    /// An address record, whose data is one IPv4 address.
-    #[doc(alias = "A")]
-    #[doc(alias = "address record")]
-    pub const IPV4_ADDRESS: u16 = 1;
-    /// A canonical name record: the owner is an alias, and the record's data is the
-    /// canonical name.
-    #[doc(alias = "canonical name record")]
-    #[doc(alias = "CNAME")]
-    pub const CANONICAL_NAME: u16 = 5;
-}
-
-/// The Internet class, the only one a host-name lookup uses.
-#[doc(alias = "Internet class")]
-pub const CLASS_IN: u16 = 1;
 
 /// How many canonical name links [`Query::accept`] follows before giving up. Real chains are one or two
 /// links (a content delivery network (CDN) alias, sometimes a second); eight leaves room for that and stops a reply that chains
@@ -212,7 +176,7 @@ pub struct Header {
     pub id: u16,
     /// The Query/Response (QR) bit, the opcode, AA, `TC`, recursion desired (RD), recursion
     /// available (RA) and the response code, packed.
-    pub flags: u16,
+    pub flags: Flags,
     /// How many questions follow.
     #[doc(alias = "QDCOUNT")]
     pub question_count: u16,
@@ -234,7 +198,7 @@ impl Header {
         let f = |i: usize| u16::from_be_bytes([b[i], b[i + 1]]);
         Ok(Header {
             id: f(0),
-            flags: f(2),
+            flags: Flags::from(f(2)),
             question_count: f(4),
             answer_count: f(6),
             authority_count: f(8),
@@ -247,7 +211,7 @@ impl Header {
         let out = out.get_mut(..HEADER_BYTES).ok_or(Error::Overflow)?;
         let words = [
             self.id,
-            self.flags,
+            u16::from(self.flags),
             self.question_count,
             self.answer_count,
             self.authority_count,
@@ -261,8 +225,9 @@ impl Header {
 
     /// The response code, the flags' low four bits.
     #[doc(alias = "RCODE")]
-    pub fn response_code(&self) -> u8 {
-        (self.flags & RESPONSE_CODE_MASK) as u8
+    pub fn response_code(&self) -> ResponseCode {
+        // The mask leaves four bits, so the narrowing keeps them all.
+        ResponseCode::from(u16::from(self.flags & Flags::RESPONSE_CODE_MASK) as u8)
     }
 }
 
@@ -604,10 +569,10 @@ pub struct Question {
     pub name: Name,
     /// The record type asked for.
     #[doc(alias = "QTYPE")]
-    pub record_type: u16,
+    pub record_type: RecordType,
     /// The class asked in.
     #[doc(alias = "QCLASS")]
-    pub class: u16,
+    pub class: Class,
 }
 
 /// A decoded resource record: its fixed fields and its raw data. Data that holds a name (a canonical name's)
@@ -617,7 +582,7 @@ pub struct Question {
 /// from different places are not.
 ///
 /// Non-exhaustive: [`Reader::record`] builds one and a caller reads its fields. `data_offset` is a
-/// position in the message, which no RFC fixes, so a later release may add a field beside it
+/// position in the message, which no protocol standard fixes, so a later release may add a field beside it
 /// without breaking a caller. Another crate cannot build one with a struct literal, nor match it
 /// without `..`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -627,10 +592,10 @@ pub struct Record<'a> {
     pub name: Name,
     /// The record type.
     #[doc(alias = "TYPE")]
-    pub record_type: u16,
+    pub record_type: RecordType,
     /// The class.
     #[doc(alias = "CLASS")]
-    pub class: u16,
+    pub class: Class,
     /// The time to live: seconds a cache may keep the record.
     #[doc(alias = "TTL")]
     #[doc(alias = "time to live")]
@@ -683,8 +648,8 @@ impl<'a> Reader<'a> {
     /// Read the next question.
     pub fn question(&mut self) -> Result<Question> {
         let (name, off) = decode_name(self.message, self.off)?;
-        let record_type = self.u16_at(off)?;
-        let class = self.u16_at(off + 2)?;
+        let record_type = RecordType::from(self.u16_at(off)?);
+        let class = Class::from(self.u16_at(off + 2)?);
         self.off = off + 4;
         Ok(Question {
             name,
@@ -696,8 +661,8 @@ impl<'a> Reader<'a> {
     /// Read the next resource record.
     pub fn record(&mut self) -> Result<Record<'a>> {
         let (name, off) = decode_name(self.message, self.off)?;
-        let record_type = self.u16_at(off)?;
-        let class = self.u16_at(off + 2)?;
+        let record_type = RecordType::from(self.u16_at(off)?);
+        let class = Class::from(self.u16_at(off + 2)?);
         let ttl_hi = self.u16_at(off + 4)? as u32;
         let ttl_lo = self.u16_at(off + 6)? as u32;
         let rdlen = self.u16_at(off + 8)? as usize;
@@ -764,7 +729,7 @@ pub enum Reject {
     /// The name does not exist (`NXDOMAIN`).
     NoSuchName,
     /// Any other nonzero response code, carried so a caller can report it.
-    ServerError(u8),
+    ServerError(ResponseCode),
     /// The canonical name chain, followed only from our name, is longer than [`MAXIMUM_CHAIN`] links, or
     /// loops.
     ChainTooLong,
@@ -786,7 +751,13 @@ impl core::fmt::Display for Reject {
             Reject::Truncated => f.write_str("the server truncated the reply"),
             Reject::QuestionMismatch => f.write_str("the reply does not echo the question asked"),
             Reject::NoSuchName => f.write_str("the name does not exist"),
-            Reject::ServerError(code) => write!(f, "the server answered with response code {code}"),
+            Reject::ServerError(code) => {
+                write!(
+                    f,
+                    "the server answered with response code {}",
+                    u8::from(*code)
+                )
+            }
             Reject::ChainTooLong => f.write_str("the canonical name chain is too long or loops"),
             Reject::NoIpv4Address => f.write_str("the reply holds no IPv4 address for the name"),
         }
@@ -916,15 +887,15 @@ impl Query {
         let out = out.get_mut(..len).ok_or(Error::Overflow)?;
         Header {
             id: self.id,
-            flags: FLAG_RECURSION_DESIRED,
+            flags: Flags::RECURSION_DESIRED,
             question_count: 1,
             ..Header::default()
         }
         .write(out)?;
         let (q, tail) = out[HEADER_BYTES..].split_at_mut(name.len());
         q.copy_from_slice(name);
-        tail[..2].copy_from_slice(&record_type::IPV4_ADDRESS.to_be_bytes());
-        tail[2..].copy_from_slice(&CLASS_IN.to_be_bytes());
+        tail[..2].copy_from_slice(&u16::from(RecordType::IPV4_ADDRESS).to_be_bytes());
+        tail[2..].copy_from_slice(&u16::from(Class::IN).to_be_bytes());
         Ok(len)
     }
 
@@ -998,31 +969,31 @@ impl Query {
     pub fn accept(&self, reply: &[u8]) -> core::result::Result<Answer, Reject> {
         let mut reader = Reader::new(reply).map_err(Reject::Malformed)?;
         let h = reader.header;
-        if h.flags & FLAG_RESPONSE == 0 || h.flags & OPERATION_CODE_MASK != 0 {
+        if !h.flags.contains(Flags::RESPONSE) || h.flags.intersects(Flags::OPERATION_CODE_MASK) {
             return Err(Reject::NotAResponse);
         }
         if h.id != self.id {
             return Err(Reject::IdMismatch);
         }
-        if h.flags & FLAG_TRUNCATED != 0 {
+        if h.flags.contains(Flags::TRUNCATED) {
             return Err(Reject::Truncated);
         }
         if h.question_count != 1 {
             // A server that could not parse the query may send back no question at all, and then
             // its response code is the only thing it said.
             return Err(match (h.question_count, h.response_code()) {
-                (0, 0) | (2.., _) => Reject::QuestionMismatch,
+                (0, ResponseCode::NO_ERROR) | (2.., _) => Reject::QuestionMismatch,
                 (_, code) => response_code_reject(code),
             });
         }
         let question = reader.question().map_err(Reject::Malformed)?;
         if question.name != self.name
-            || question.record_type != record_type::IPV4_ADDRESS
-            || question.class != CLASS_IN
+            || question.record_type != RecordType::IPV4_ADDRESS
+            || question.class != Class::IN
         {
             return Err(Reject::QuestionMismatch);
         }
-        if h.response_code() != 0 {
+        if h.response_code() != ResponseCode::NO_ERROR {
             return Err(response_code_reject(h.response_code()));
         }
 
@@ -1032,14 +1003,14 @@ impl Query {
         let mut scan = answers.clone();
         for _ in 0..h.answer_count {
             let record = scan.record().map_err(Reject::Malformed)?;
-            if record.class != CLASS_IN {
+            if record.class != Class::IN {
                 continue;
             }
             match record.record_type {
-                record_type::IPV4_ADDRESS if record.data.len() != 4 => {
+                RecordType::IPV4_ADDRESS if record.data.len() != 4 => {
                     return Err(Reject::Malformed(Error::BadRecordData));
                 }
-                record_type::CANONICAL_NAME => {
+                RecordType::CANONICAL_NAME => {
                     canonical_name_target(reply, &record).map_err(Reject::Malformed)?;
                 }
                 _ => {}
@@ -1056,8 +1027,8 @@ impl Query {
             let mut scan = answers.clone();
             for _ in 0..h.answer_count {
                 let Ok(record) = scan.record() else { break };
-                if record.class == CLASS_IN
-                    && record.record_type == record_type::CANONICAL_NAME
+                if record.class == Class::IN
+                    && record.record_type == RecordType::CANONICAL_NAME
                     && record.name == owner
                 {
                     if links == MAXIMUM_CHAIN {
@@ -1080,8 +1051,8 @@ impl Query {
         let mut scan = answers;
         for _ in 0..h.answer_count {
             let Ok(record) = scan.record() else { break };
-            if record.class != CLASS_IN
-                || record.record_type != record_type::IPV4_ADDRESS
+            if record.class != Class::IN
+                || record.record_type != RecordType::IPV4_ADDRESS
                 || record.name != owner
             {
                 continue;
@@ -1104,8 +1075,8 @@ impl Query {
     }
 }
 
-fn response_code_reject(code: u8) -> Reject {
-    if code == RESPONSE_CODE_NAME_ERROR {
+fn response_code_reject(code: ResponseCode) -> Reject {
+    if code == ResponseCode::NAME_ERROR {
         Reject::NoSuchName
     } else {
         Reject::ServerError(code)
