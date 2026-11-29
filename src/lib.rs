@@ -93,11 +93,12 @@ pub const HEADER_BYTES: usize = 12;
 pub const MAXIMUM_CHAIN: usize = 8;
 
 /// How many compression pointers [`decode_name`] follows within one name before refusing it with
-/// [`Error::TooManyPointers`]. A name has at most 127 labels, and an encoder points at an earlier
-/// name that holds at least one label of its own, so a correctly encoded name never needs more than 127
-/// hops. The bound keeps the work to read one name proportional to the name rather than to the message,
-/// which matters because [`Query::accept`] reads every name in the answer section more than once.
-pub const MAXIMUM_POINTERS: usize = 127;
+/// [`Error::TooManyCompressionPointers`]. A name has at most 127 labels, and an encoder points at an
+/// earlier name that holds at least one label of its own, so a correctly encoded name never needs
+/// more than 127 hops. The bound keeps the work to read one name proportional to the name rather
+/// than to the message, which matters because [`Query::accept`] reads every name in the answer
+/// section more than once.
+pub const MAXIMUM_COMPRESSION_POINTERS: usize = 127;
 
 /// How many IPv4 addresses an [`Answer`] keeps at least (see the crate's BUGS): today 8.
 ///
@@ -133,10 +134,10 @@ pub enum Error {
     /// produces satisfies that (a pointer names an earlier name), and enforcing it is also what makes
     /// the decoder terminate on a pointer loop.
     PointerForward,
-    /// A name that follows more than [`MAXIMUM_POINTERS`] compression pointers. Every correctly encoded
-    /// name follows at most that many; the bound stops a chain of pointers from costing a full walk
-    /// every time a name that ends in it is read. The name of this variant is provisional.
-    TooManyPointers,
+    /// A name that follows more than [`MAXIMUM_COMPRESSION_POINTERS`] compression pointers. Every
+    /// correctly encoded name follows at most that many; the bound stops a chain of pointers from
+    /// costing a full walk every time a name that ends in it is read.
+    TooManyCompressionPointers,
     /// A record's data is the wrong shape for its type: an A record that is not four bytes, or a
     /// canonical name whose name runs past its own record.
     BadRecordData,
@@ -157,7 +158,7 @@ impl core::fmt::Display for Error {
             Error::NameTooLong => "a name is longer than 255 bytes in wire form",
             Error::BadCharacter => "a name holds a byte outside letters, digits, `-` and `_`",
             Error::PointerForward => "a compression pointer does not point strictly backwards",
-            Error::TooManyPointers => "a name follows too many compression pointers",
+            Error::TooManyCompressionPointers => "a name follows too many compression pointers",
             Error::BadRecordData => "a record's data is the wrong shape for its type",
             Error::Overflow => "the buffer is too small for the message",
             Error::Trailing => "bytes follow the message the TCP length announced",
@@ -460,8 +461,9 @@ impl core::fmt::Display for Name {
 /// Compression pointers must point **strictly backwards**, each target earlier than the last. That
 /// is what a correct encoder always produces, and it is the termination argument: the pointer
 /// budget strictly decreases and every label consumes bytes, so a pointer loop is an
-/// [`Error::PointerForward`] rather than a hang. A name that follows more than [`MAXIMUM_POINTERS`]
-/// pointers is an [`Error::TooManyPointers`]. `src/proofs.rs` checks the termination claim with Kani.
+/// [`Error::PointerForward`] rather than a hang. A name that follows more than
+/// [`MAXIMUM_COMPRESSION_POINTERS`] pointers is an [`Error::TooManyCompressionPointers`].
+/// `src/proofs.rs` checks the termination claim with Kani.
 ///
 /// # Examples
 ///
@@ -525,8 +527,8 @@ pub(crate) fn decode_name_into(
                 if target >= fence {
                     return Err(Error::PointerForward);
                 }
-                if pointers == MAXIMUM_POINTERS {
-                    return Err(Error::TooManyPointers);
+                if pointers == MAXIMUM_COMPRESSION_POINTERS {
+                    return Err(Error::TooManyCompressionPointers);
                 }
                 pointers += 1;
                 fence = target;

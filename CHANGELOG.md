@@ -26,8 +26,9 @@ sentence beside it.
   another crate no longer builds one with a struct literal or matches one without `..`, so a later
   release can add a field. `Header` stays fully public, because a caller builds one to write.
 
-- `decode_name` follows at most `MAXIMUM_POINTERS` (127) compression pointers within one name and
-  refuses a longer chain with the new `Error::TooManyPointers`. Before, a reply of the largest size
+- `decode_name` follows at most `MAXIMUM_COMPRESSION_POINTERS` (127) compression pointers within
+  one name and refuses a longer chain with the new `Error::TooManyCompressionPointers`. Both names
+  are ratified. Before, a reply of the largest size
   a Transmission Control Protocol (TCP) frame can carry could make `Query::accept` spend about a
   second of processor time. That reply held a long chain of pointers and thousands of records that
   point into it. Now the first such name ends the read.

@@ -17,6 +17,6 @@ index 10aee01..95360a8 100644
 -                if target >= fence {
 -                    return Err(Error::PointerForward);
 -                }
-                 if pointers == MAXIMUM_POINTERS {
-                     return Err(Error::TooManyPointers);
+                 if pointers == MAXIMUM_COMPRESSION_POINTERS {
+                     return Err(Error::TooManyCompressionPointers);
                  }

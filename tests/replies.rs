@@ -10,8 +10,9 @@
 use core::net::Ipv4Addr;
 
 use domain_name_system::{
-    Class, Error, Flags, Header, MAXIMUM_CHAIN, MAXIMUM_IPV4_ADDRESSES, MAXIMUM_POINTERS, Name,
-    Query, Reader, RecordType, Reject, ResponseCode, TcpReply, canonical_name_target, decode_name,
+    Class, Error, Flags, Header, MAXIMUM_CHAIN, MAXIMUM_COMPRESSION_POINTERS,
+    MAXIMUM_IPV4_ADDRESSES, Name, Query, Reader, RecordType, Reject, ResponseCode, TcpReply,
+    canonical_name_target, decode_name,
 };
 
 /// `example.com` A, id 0x1111: two A records, owners compressed to the question.
@@ -825,14 +826,17 @@ fn pointer_chain(hops: usize) -> (Vec<u8>, usize) {
 }
 
 #[test]
-fn a_chain_of_exactly_maximum_pointers_decodes_and_one_more_is_refused() {
-    let (message, last) = pointer_chain(MAXIMUM_POINTERS);
+fn a_chain_of_exactly_maximum_compression_pointers_decodes_and_one_more_is_refused() {
+    let (message, last) = pointer_chain(MAXIMUM_COMPRESSION_POINTERS);
     let (name, resume) = decode_name(&message, last).unwrap();
     assert_eq!(name, Name::from_dotted(OURS).unwrap());
     assert_eq!(resume, last + 2);
 
-    let (message, last) = pointer_chain(MAXIMUM_POINTERS + 1);
-    assert_eq!(decode_name(&message, last), Err(Error::TooManyPointers));
+    let (message, last) = pointer_chain(MAXIMUM_COMPRESSION_POINTERS + 1);
+    assert_eq!(
+        decode_name(&message, last),
+        Err(Error::TooManyCompressionPointers)
+    );
 }
 
 #[test]
@@ -895,7 +899,7 @@ fn a_maximum_size_reply_built_on_a_long_pointer_chain_is_refused_at_the_chain() 
     assert!(reply.bytes.len() > 65_000);
     assert_eq!(
         reply.judged(),
-        Err(Reject::Malformed(Error::TooManyPointers))
+        Err(Reject::Malformed(Error::TooManyCompressionPointers))
     );
 }
 
