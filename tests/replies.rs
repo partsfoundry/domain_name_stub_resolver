@@ -920,14 +920,12 @@ fn a_parsed_question_equals_the_one_sent_and_the_state_types_print_positions() {
     let n = query.request(&mut out).unwrap();
     let mut reader = Reader::new(&out[..n]).unwrap();
     let question = reader.question().unwrap();
-    assert_eq!(
-        question,
-        domain_name_system::Question {
-            name: *query.name(),
-            record_type: record_type::IPV4_ADDRESS,
-            class: CLASS_IN,
-        }
-    );
+    assert_eq!(question.name, *query.name());
+    assert_eq!(question.record_type, record_type::IPV4_ADDRESS);
+    assert_eq!(question.class, CLASS_IN);
+    // Equality covers every field: the same bytes read again give an equal question.
+    let mut again = Reader::new(&out[..n]).unwrap();
+    assert_eq!(again.question().unwrap(), question);
     assert_eq!(query, Query::for_name(7, *query.name()));
     assert!(format!("{reader:?}").contains(&format!("position: {n}, message_length: {n}")));
 

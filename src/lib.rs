@@ -593,7 +593,12 @@ pub(crate) fn decode_name_into(
 // =================================================================================================
 
 /// A decoded question. Equal when every field is, the name compared as [`Name`] compares.
+///
+/// Non-exhaustive: [`Reader::question`] builds one and a caller reads its fields, so a later
+/// release may add a field without breaking a caller. Another crate cannot build one with a struct
+/// literal, nor match it without `..`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Question {
     /// The name asked about.
     pub name: Name,
@@ -610,7 +615,13 @@ pub struct Question {
 /// so [`canonical_name_target`] takes the message too, and `data_offset` says where the data sits in it.
 /// Equal when every field is, `data_offset` included, so two records equal in content but read
 /// from different places are not.
+///
+/// Non-exhaustive: [`Reader::record`] builds one and a caller reads its fields. `data_offset` is a
+/// position in the message, which no RFC fixes, so a later release may add a field beside it
+/// without breaking a caller. Another crate cannot build one with a struct literal, nor match it
+/// without `..`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Record<'a> {
     /// The record's owner.
     pub name: Name,
