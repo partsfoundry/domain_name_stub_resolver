@@ -11,7 +11,7 @@ use core::net::Ipv4Addr;
 
 use domain_name_system::{
     Class, Error, Flags, Header, MAXIMUM_CHAIN, MAXIMUM_COMPRESSION_POINTERS,
-    MAXIMUM_IPV4_ADDRESSES, Name, Query, Reader, RecordType, Reject, ResponseCode, TcpReply,
+    MAXIMUM_IPV4_ADDRESSES, Name, Query, Reader, RecordType, ReplyError, ResponseCode, TcpReply,
     canonical_name_target, decode_name,
 };
 
@@ -60,7 +60,7 @@ fn a_real_canonical_name_is_followed_and_the_shortest_time_to_live_wins() {
 #[test]
 fn a_real_name_error_is_no_such_name() {
     let query = Query::new(0x3333, "nosuch.invalid").unwrap();
-    assert_eq!(query.accept(REAL_NXDOMAIN), Err(Reject::NoSuchName));
+    assert_eq!(query.accept(REAL_NXDOMAIN), Err(ReplyError::NoSuchName));
 }
 
 #[test]
@@ -158,7 +158,7 @@ impl Reply {
         )
     }
 
-    fn judged(&self) -> Result<Vec<[u8; 4]>, Reject> {
+    fn judged(&self) -> Result<Vec<[u8; 4]>, ReplyError> {
         Query::new(OUR_ID, OURS)
             .unwrap()
             .accept(&self.bytes)
@@ -179,7 +179,7 @@ fn another_transaction_id_is_not_our_answer() {
     let r = Reply::to(OURS)
         .a(OURS, [10, 0, 2, 9])
         .set_header(|h| h.id ^= 0x0100);
-    assert_eq!(r.judged(), Err(Reject::IdMismatch));
+    assert_eq!(r.judged(), Err(ReplyError::IdMismatch));
 }
 
 #[test]
@@ -187,11 +187,11 @@ fn a_query_or_another_opcode_is_not_a_response() {
     let query = Reply::to(OURS)
         .a(OURS, [10, 0, 2, 9])
         .set_header(|h| h.flags.remove(Flags::RESPONSE));
-    assert_eq!(query.judged(), Err(Reject::NotAResponse));
+    assert_eq!(query.judged(), Err(ReplyError::NotAResponse));
     let notify = Reply::to(OURS)
         .a(OURS, [10, 0, 2, 9])
         .set_header(|h| h.flags |= Flags::from(4 << 11));
-    assert_eq!(notify.judged(), Err(Reject::NotAResponse));
+    assert_eq!(notify.judged(), Err(ReplyError::NotAResponse));
 }
 
 #[test]
@@ -199,28 +199,28 @@ fn a_truncated_reply_says_so_rather_than_answering_from_half() {
     let r = Reply::to(OURS)
         .a(OURS, [10, 0, 2, 9])
         .set_header(|h| h.flags |= Flags::TRUNCATED);
-    assert_eq!(r.judged(), Err(Reject::Truncated));
+    assert_eq!(r.judged(), Err(ReplyError::Truncated));
 }
 
 #[test]
 fn a_reply_to_some_other_question_is_refused() {
     let other_name = Reply::to("mirror.zone.test").a("mirror.zone.test", [10, 0, 2, 9]);
-    assert_eq!(other_name.judged(), Err(Reject::QuestionMismatch));
+    assert_eq!(other_name.judged(), Err(ReplyError::QuestionMismatch));
 
     let mut other_type = Reply::to(OURS).a(OURS, [10, 0, 2, 9]);
     let question_type_at = 12 + wire(OURS).len();
     other_type.bytes[question_type_at + 1] = 28; // AAAA
-    assert_eq!(other_type.judged(), Err(Reject::QuestionMismatch));
+    assert_eq!(other_type.judged(), Err(ReplyError::QuestionMismatch));
 
     let mut other_class = Reply::to(OURS).a(OURS, [10, 0, 2, 9]);
     other_class.bytes[question_type_at + 3] = 3; // CHAOS
-    assert_eq!(other_class.judged(), Err(Reject::QuestionMismatch));
+    assert_eq!(other_class.judged(), Err(ReplyError::QuestionMismatch));
 
     let two_questions = Reply::to(OURS).set_header(|h| h.question_count = 2);
-    assert_eq!(two_questions.judged(), Err(Reject::QuestionMismatch));
+    assert_eq!(two_questions.judged(), Err(ReplyError::QuestionMismatch));
 
     let no_question = Reply::to(OURS).set_header(|h| h.question_count = 0);
-    assert_eq!(no_question.judged(), Err(Reject::QuestionMismatch));
+    assert_eq!(no_question.judged(), Err(ReplyError::QuestionMismatch));
 }
 
 #[test]
@@ -234,15 +234,15 @@ fn response_codes_are_named_and_carried() {
     let servfail = Reply::to(OURS).set_header(|h| h.flags |= Flags::from(2));
     assert_eq!(
         servfail.judged(),
-        Err(Reject::ServerError(ResponseCode::from(2)))
+        Err(ReplyError::ServerError(ResponseCode::from(2)))
     );
     let refused = Reply::to(OURS).set_header(|h| h.flags |= Flags::from(5));
     assert_eq!(
         refused.judged(),
-        Err(Reject::ServerError(ResponseCode::from(5)))
+        Err(ReplyError::ServerError(ResponseCode::from(5)))
     );
     let nxdomain = Reply::to(OURS).set_header(|h| h.flags |= Flags::from(3));
-    assert_eq!(nxdomain.judged(), Err(Reject::NoSuchName));
+    assert_eq!(nxdomain.judged(), Err(ReplyError::NoSuchName));
     // A server that could not read the query at all may send back no question, only a code.
     let formerr = Reply::to(OURS).set_header(|h| {
         h.question_count = 0;
@@ -250,7 +250,7 @@ fn response_codes_are_named_and_carried() {
     });
     assert_eq!(
         formerr.judged(),
-        Err(Reject::ServerError(ResponseCode::from(1)))
+        Err(ReplyError::ServerError(ResponseCode::from(1)))
     );
     let header = formerr.header();
     assert_eq!(u8::from(header.response_code()), 1);
@@ -265,12 +265,12 @@ fn an_ipv4_address_for_another_name_is_never_taken() {
         .a(OURS, [10, 0, 2, 9]);
     assert_eq!(mixed.judged(), Ok(vec![[10, 0, 2, 9]]));
     let theirs_only = Reply::to(OURS).a("bank.test", [6, 6, 6, 6]);
-    assert_eq!(theirs_only.judged(), Err(Reject::NoIpv4Address));
+    assert_eq!(theirs_only.judged(), Err(ReplyError::NoIpv4Address));
 }
 
 #[test]
 fn an_empty_answer_section_is_no_ipv4_address() {
-    assert_eq!(Reply::to(OURS).judged(), Err(Reject::NoIpv4Address));
+    assert_eq!(Reply::to(OURS).judged(), Err(ReplyError::NoIpv4Address));
 }
 
 #[test]
@@ -305,7 +305,7 @@ fn a_canonical_name_loop_stops_at_the_chain_limit() {
     let r = Reply::to(OURS)
         .canonical_name(OURS, "b.zone.test")
         .canonical_name("b.zone.test", OURS);
-    assert_eq!(r.judged(), Err(Reject::ChainTooLong));
+    assert_eq!(r.judged(), Err(ReplyError::ChainTooLong));
 }
 
 #[test]
@@ -327,7 +327,10 @@ fn the_chain_limit_is_exactly_maximum_chain_links() {
         r.a(&names[links], [10, 0, 2, 9])
     };
     assert_eq!(chain(MAXIMUM_CHAIN).judged(), Ok(vec![[10, 0, 2, 9]]));
-    assert_eq!(chain(MAXIMUM_CHAIN + 1).judged(), Err(Reject::ChainTooLong));
+    assert_eq!(
+        chain(MAXIMUM_CHAIN + 1).judged(),
+        Err(ReplyError::ChainTooLong)
+    );
 }
 
 #[test]
@@ -496,7 +499,7 @@ fn one_malformed_answer_refuses_the_whole_reply() {
     );
     assert_eq!(
         long_a.judged(),
-        Err(Reject::Malformed(Error::BadRecordData))
+        Err(ReplyError::Malformed(Error::BadRecordData))
     );
 
     // A canonical name whose name runs past its own record's data.
@@ -509,13 +512,13 @@ fn one_malformed_answer_refuses_the_whole_reply() {
         60,
         &spill,
     );
-    assert!(matches!(spilling.judged(), Err(Reject::Malformed(_))));
+    assert!(matches!(spilling.judged(), Err(ReplyError::Malformed(_))));
 
     // An answer count that promises one more record than the bytes hold.
     let short = Reply::to(OURS)
         .a(OURS, [10, 0, 2, 9])
         .set_header(|h| h.answer_count += 1);
-    assert_eq!(short.judged(), Err(Reject::Malformed(Error::Truncated)));
+    assert_eq!(short.judged(), Err(ReplyError::Malformed(Error::Truncated)));
 }
 
 #[test]
@@ -530,16 +533,22 @@ fn a_pointer_loop_in_an_answer_is_malformed_not_a_hang() {
         60,
         &[10, 0, 2, 9],
     );
-    assert_eq!(r.judged(), Err(Reject::Malformed(Error::PointerForward)));
+    assert_eq!(
+        r.judged(),
+        Err(ReplyError::Malformed(Error::PointerForward))
+    );
 }
 
 #[test]
 fn a_reply_shorter_than_a_header_is_malformed() {
     let q = Query::new(OUR_ID, OURS).unwrap();
-    assert_eq!(q.accept(&[0xbe]), Err(Reject::Malformed(Error::Truncated)));
+    assert_eq!(
+        q.accept(&[0xbe]),
+        Err(ReplyError::Malformed(Error::Truncated))
+    );
     let mut cut = Reply::to(OURS).bytes;
     cut.truncate(14);
-    assert_eq!(q.accept(&cut), Err(Reject::Malformed(Error::Truncated)));
+    assert_eq!(q.accept(&cut), Err(ReplyError::Malformed(Error::Truncated)));
 }
 
 // =================================================================================================
@@ -804,7 +813,7 @@ fn the_sizes_the_crate_documents_are_the_sizes_it_has() {
     use domain_name_system::Answer;
     assert_eq!(size_of::<Name>(), 256);
     assert_eq!(size_of::<Answer>(), 296);
-    assert_eq!(size_of::<Result<Answer, Reject>>(), 300);
+    assert_eq!(size_of::<Result<Answer, ReplyError>>(), 300);
 }
 
 // =================================================================================================
@@ -899,7 +908,7 @@ fn a_maximum_size_reply_built_on_a_long_pointer_chain_is_refused_at_the_chain() 
     assert!(reply.bytes.len() > 65_000);
     assert_eq!(
         reply.judged(),
-        Err(Reject::Malformed(Error::TooManyCompressionPointers))
+        Err(ReplyError::Malformed(Error::TooManyCompressionPointers))
     );
 }
 
@@ -907,7 +916,7 @@ fn a_maximum_size_reply_built_on_a_long_pointer_chain_is_refused_at_the_chain() 
 fn a_refusal_prints_and_chains_to_the_error_inside_it() {
     use std::error::Error as _;
 
-    let malformed = Reject::Malformed(Error::PointerForward);
+    let malformed = ReplyError::Malformed(Error::PointerForward);
     assert_eq!(
         malformed.to_string(),
         "the reply is not a well-formed DNS message"
@@ -920,9 +929,9 @@ fn a_refusal_prints_and_chains_to_the_error_inside_it() {
         "a compression pointer does not point strictly backwards"
     );
     assert_eq!(source.downcast_ref::<Error>(), Some(&Error::PointerForward));
-    assert!(Reject::IdMismatch.source().is_none());
+    assert!(ReplyError::IdMismatch.source().is_none());
     assert_eq!(
-        Reject::ServerError(ResponseCode::from(2)).to_string(),
+        ReplyError::ServerError(ResponseCode::from(2)).to_string(),
         "the server answered with response code 2"
     );
 

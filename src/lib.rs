@@ -6,7 +6,7 @@
 //! Every byte parsed here came from a server the client may not trust, so the parser is total (Kani
 //! proves the name decoder, the header codec and the TCP reassembly, and this crate's `fuzz/`
 //! target covers the rest), and
-//! [`Query::accept`] believes as little as it can: [`Reject`] lists its nine refusals, in check
+//! [`Query::accept`] believes as little as it can: [`ReplyError`] lists its nine refusals, in check
 //! order. Only A records owned by the end of the canonical name chain from our name are taken, so a reply
 //! about `example.com` cannot plant an address for `bank.test`; authority and additional go unread.
 //!
@@ -49,7 +49,7 @@
 //!
 //! [`Name`] is 256 bytes and `Copy`, and [`Reader::record`] returns a [`Record`] by value, so
 //! [`Query::accept`] copies a name once per record on each of its three passes over the answer
-//! section. [`Answer`] is 296 bytes and `Result<Answer, Reject>` is 300, so a caller on a small
+//! section. [`Answer`] is 296 bytes and `Result<Answer, ReplyError>` is 300, so a caller on a small
 //! stack should count them beside its 514-byte buffer.
 
 #![no_std]
@@ -720,8 +720,11 @@ pub struct Query {
 
 /// Why a reply was not believed. Each variant is one check in [`Query::accept`], declared in the
 /// order the checks run, so a log or a test can say which check refused it.
+///
+/// The enum is exhaustive on purpose: a caller can match every refusal, and a new check is a major
+/// release.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Reject {
+pub enum ReplyError {
     /// Not a DNS message, or its answer section is not.
     Malformed(Error),
     /// A query rather than a response, or a response to some other opcode.
@@ -745,37 +748,43 @@ pub enum Reject {
     NoIpv4Address,
 }
 
-/// The check that refused the reply, as one lowercase phrase. [`Reject::Malformed`] names no detail
+/// The check that refused the reply, as one lowercase phrase. [`ReplyError::Malformed`] names no detail
 /// itself: its [`Error`] is the [`source`](core::error::Error::source), so a caller that prints
 /// the chain sees both without either repeating the other.
-impl core::fmt::Display for Reject {
+impl core::fmt::Display for ReplyError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            Reject::Malformed(_) => f.write_str("the reply is not a well-formed DNS message"),
-            Reject::NotAResponse => {
+            ReplyError::Malformed(_) => f.write_str("the reply is not a well-formed DNS message"),
+            ReplyError::NotAResponse => {
                 f.write_str("the message is not a response to a standard query")
             }
-            Reject::IdMismatch => f.write_str("the reply carries another transaction id"),
-            Reject::Truncated => f.write_str("the server truncated the reply"),
-            Reject::QuestionMismatch => f.write_str("the reply does not echo the question asked"),
-            Reject::NoSuchName => f.write_str("the name does not exist"),
-            Reject::ServerError(code) => {
+            ReplyError::IdMismatch => f.write_str("the reply carries another transaction id"),
+            ReplyError::Truncated => f.write_str("the server truncated the reply"),
+            ReplyError::QuestionMismatch => {
+                f.write_str("the reply does not echo the question asked")
+            }
+            ReplyError::NoSuchName => f.write_str("the name does not exist"),
+            ReplyError::ServerError(code) => {
                 write!(
                     f,
                     "the server answered with response code {}",
                     u8::from(*code)
                 )
             }
-            Reject::ChainTooLong => f.write_str("the canonical name chain is too long or loops"),
-            Reject::NoIpv4Address => f.write_str("the reply holds no IPv4 address for the name"),
+            ReplyError::ChainTooLong => {
+                f.write_str("the canonical name chain is too long or loops")
+            }
+            ReplyError::NoIpv4Address => {
+                f.write_str("the reply holds no IPv4 address for the name")
+            }
         }
     }
 }
 
-impl core::error::Error for Reject {
+impl core::error::Error for ReplyError {
     fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
         match self {
-            Reject::Malformed(error) => Some(error),
+            ReplyError::Malformed(error) => Some(error),
             _ => None,
         }
     }
@@ -938,7 +947,7 @@ impl Query {
     }
 
     /// **Judge a reply**, and return the addresses it gives for our name only if every check
-    /// [`Reject`] lists passes. Total on any input: a reply cannot panic this, and that is fuzzed.
+    /// [`ReplyError`] lists passes. Total on any input: a reply cannot panic this, and that is fuzzed.
     ///
     /// # Examples
     ///
@@ -947,7 +956,7 @@ impl Query {
     /// ```
     /// use core::net::Ipv4Addr;
     ///
-    /// use domain_name_system::{Query, Reject};
+    /// use domain_name_system::{Query, ReplyError};
     ///
     /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
     /// let query = Query::new(0x4e1f, "packages.example.test")?;
@@ -971,36 +980,36 @@ impl Query {
     ///
     /// // The same bytes under somebody else's transaction id are not an answer to us.
     /// reply[1] ^= 1;
-    /// assert_eq!(query.accept(&reply), Err(Reject::IdMismatch));
+    /// assert_eq!(query.accept(&reply), Err(ReplyError::IdMismatch));
     /// # Ok(())
     /// # }
     /// ```
-    pub fn accept(&self, reply: &[u8]) -> core::result::Result<Answer, Reject> {
-        let mut reader = Reader::new(reply).map_err(Reject::Malformed)?;
+    pub fn accept(&self, reply: &[u8]) -> core::result::Result<Answer, ReplyError> {
+        let mut reader = Reader::new(reply).map_err(ReplyError::Malformed)?;
         let h = reader.header;
         if !h.flags.contains(Flags::RESPONSE) || h.flags.intersects(Flags::OPERATION_CODE_MASK) {
-            return Err(Reject::NotAResponse);
+            return Err(ReplyError::NotAResponse);
         }
         if h.id != self.id {
-            return Err(Reject::IdMismatch);
+            return Err(ReplyError::IdMismatch);
         }
         if h.flags.contains(Flags::TRUNCATED) {
-            return Err(Reject::Truncated);
+            return Err(ReplyError::Truncated);
         }
         if h.question_count != 1 {
             // A server that could not parse the query may send back no question at all, and then
             // its response code is the only thing it said.
             return Err(match (h.question_count, h.response_code()) {
-                (0, ResponseCode::NO_ERROR) | (2.., _) => Reject::QuestionMismatch,
+                (0, ResponseCode::NO_ERROR) | (2.., _) => ReplyError::QuestionMismatch,
                 (_, code) => response_code_reject(code),
             });
         }
-        let question = reader.question().map_err(Reject::Malformed)?;
+        let question = reader.question().map_err(ReplyError::Malformed)?;
         if question.name != self.name
             || question.record_type != RecordType::IPV4_ADDRESS
             || question.class != Class::IN
         {
-            return Err(Reject::QuestionMismatch);
+            return Err(ReplyError::QuestionMismatch);
         }
         if h.response_code() != ResponseCode::NO_ERROR {
             return Err(response_code_reject(h.response_code()));
@@ -1011,16 +1020,16 @@ impl Query {
         let answers = reader;
         let mut scan = answers.clone();
         for _ in 0..h.answer_count {
-            let record = scan.record().map_err(Reject::Malformed)?;
+            let record = scan.record().map_err(ReplyError::Malformed)?;
             if record.class != Class::IN {
                 continue;
             }
             match record.record_type {
                 RecordType::IPV4_ADDRESS if record.data.len() != 4 => {
-                    return Err(Reject::Malformed(Error::BadRecordData));
+                    return Err(ReplyError::Malformed(Error::BadRecordData));
                 }
                 RecordType::CANONICAL_NAME => {
-                    canonical_name_target(reply, &record).map_err(Reject::Malformed)?;
+                    canonical_name_target(reply, &record).map_err(ReplyError::Malformed)?;
                 }
                 _ => {}
             }
@@ -1041,10 +1050,10 @@ impl Query {
                     && record.name == owner
                 {
                     if links == MAXIMUM_CHAIN {
-                        return Err(Reject::ChainTooLong);
+                        return Err(ReplyError::ChainTooLong);
                     }
                     ttl_seconds = ttl_seconds.min(believable_time_to_live(record.ttl_seconds));
-                    owner = canonical_name_target(reply, &record).map_err(Reject::Malformed)?;
+                    owner = canonical_name_target(reply, &record).map_err(ReplyError::Malformed)?;
                     continue 'chain;
                 }
             }
@@ -1078,17 +1087,17 @@ impl Query {
             }
         }
         if answer.count == 0 {
-            return Err(Reject::NoIpv4Address);
+            return Err(ReplyError::NoIpv4Address);
         }
         Ok(answer)
     }
 }
 
-fn response_code_reject(code: ResponseCode) -> Reject {
+fn response_code_reject(code: ResponseCode) -> ReplyError {
     if code == ResponseCode::NAME_ERROR {
-        Reject::NoSuchName
+        ReplyError::NoSuchName
     } else {
-        Reject::ServerError(code)
+        ReplyError::ServerError(code)
     }
 }
 

@@ -5,8 +5,11 @@ sentence beside it.
 
 ## Unreleased
 
-- `MAXIMUM_IPV4_ADDRESSES` stays public at 8 and is documented as a floor that a minor release
-  may raise, so no caller may treat it as exact.
+- Breaking: `Reject` takes the ratified name `ReplyError`, so that the error types' names end
+  in `Error` as decision 0329 asks. It stays exhaustive.
+
+- `MAXIMUM_IPV4_ADDRESSES` stays public at 8, and its documentation now calls it a floor that a
+  minor release may raise, so no caller may treat it as exact.
 
 - Breaking: the wire numbers are newtypes over the number, as door 4 of the release review ruled.
   `RecordType` and `Class` wrap a `u16`, `Flags` the header's sixteen flag bits, and
@@ -19,7 +22,7 @@ sentence beside it.
   has no name for passes through unchanged, and `Debug` prints a known code by its name. `Flags`
   combines with `|`, `&`, `^`, `-` and `!` and tests with `contains` and `intersects`, the shape
   of the API Guidelines' `C-BITFLAG`, without a dependency. `Header::flags`, `Question` and
-  `Record`'s `record_type` and `class`, `Header::response_code` and `Reject::ServerError` carry
+  `Record`'s `record_type` and `class`, `Header::response_code` and `ReplyError::ServerError` carry
   them.
 
 - Breaking: `Question` and `Record` are `#[non_exhaustive]`. Their fields stay public to read, and
@@ -36,7 +39,7 @@ sentence beside it.
 - Breaking: `Answer::ipv4_addresses` returns `&[core::net::Ipv4Addr]` rather than `&[[u8; 4]]`, so
   an address goes to a socket, or compares with one from another crate, as it stands.
   `Ipv4Addr::octets` gives the four bytes back.
-- `Error` and `Reject` implement `Display` and `core::error::Error`, and `Reject::Malformed` gives
+- `Error` and `ReplyError` implement `Display` and `core::error::Error`, and `ReplyError::Malformed` gives
   its `Error` as the source, so a refusal prints for a log and `?` carries it into a boxed error.
 - `Name` implements `Hash`, folding ASCII case as its equality does, so a name can key a cache.
 - `Reader` and `TcpReply` implement `Debug`, printing positions and lengths rather than bytes, and
