@@ -21,18 +21,18 @@ sentence beside it.
   minor release may raise, so no caller may treat it as exact.
 
 - Breaking: the wire numbers are newtypes over the number, as door 4 of the release review ruled.
-  `RecordType` and `Class` wrap a `u16`, `Flags` the header's sixteen flag bits, and
+  `RecordType` and `Class` wrap a `u16`, `HeaderFlags` the header's sixteen flag bits, and
   `ResponseCode` a `u8`. `record_type::IPV4_ADDRESS` and `record_type::CANONICAL_NAME` become
-  `RecordType::IPV4_ADDRESS` and `RecordType::CANONICAL_NAME`, `CLASS_IN` becomes `Class::IN`, the
-  `FLAG_` constants and the two masks become `Flags::RESPONSE`, `Flags::TRUNCATED`,
-  `Flags::RECURSION_DESIRED`, `Flags::OPERATION_CODE_MASK` and `Flags::RESPONSE_CODE_MASK`, and
-  `RESPONSE_CODE_NAME_ERROR` becomes `ResponseCode::NAME_ERROR` beside a new
-  `ResponseCode::NO_ERROR`. Each converts to and from its integer with `From`, so a code this crate
-  has no name for passes through unchanged, and `Debug` prints a known code by its name. `Flags`
-  combines with `|`, `&`, `^`, `-` and `!` and tests with `contains` and `intersects`, the shape
-  of the API Guidelines' `C-BITFLAG`, without a dependency. `Header::flags`, `Question` and
-  `Record`'s `record_type` and `class`, `Header::response_code` and `ReplyError::ServerError` carry
-  them.
+  `RecordType::IPV4_ADDRESS` and `RecordType::CANONICAL_NAME`, `CLASS_IN` becomes
+  `Class::INTERNET`, the `FLAG_` constants and the two masks become `HeaderFlags::RESPONSE`,
+  `HeaderFlags::TRUNCATED`, `HeaderFlags::RECURSION_DESIRED`, `HeaderFlags::OPERATION_CODE_MASK`
+  and `HeaderFlags::RESPONSE_CODE_MASK`, and `RESPONSE_CODE_NAME_ERROR` becomes
+  `ResponseCode::NAME_ERROR` beside a new `ResponseCode::NO_ERROR`. Each converts to and from its
+  integer with `From`, so a code this crate has no name for passes through unchanged, and `Debug`
+  prints a known code by its name. `HeaderFlags` combines with `|`, `&`, `^`, `-` and `!` and
+  tests with `contains` and `intersects`, the shape of the API Guidelines' `C-BITFLAG`, without a
+  dependency. `Header::flags`, `Question` and `Record`'s `record_type` and `class`,
+  `Header::response_code` and `ReplyError::ServerError` carry them.
 
 - Breaking: `Question` and `Record` are `#[non_exhaustive]`. Their fields stay public to read, and
   another crate no longer builds one with a struct literal or matches one without `..`, so a later

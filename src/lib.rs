@@ -61,7 +61,7 @@ use core::net::Ipv4Addr;
 mod proofs;
 mod wire_numbers;
 
-pub use wire_numbers::{Class, Flags, RecordType, ResponseCode};
+pub use wire_numbers::{Class, HeaderFlags, RecordType, ResponseCode};
 
 /// The README's examples, run by `cargo test` so that the text a reader meets first still compiles.
 #[cfg(doctest)]
@@ -72,7 +72,8 @@ struct ReadmeDoctests;
 pub const PORT: u16 = 53;
 
 /// The largest message `RFC 1035` lets travel over the User Datagram Protocol (UDP) without `EDNS`
-/// (section 4.2.1). A reply that would be larger arrives truncated, with [`Flags::TRUNCATED`] set.
+/// (section 4.2.1). A reply that would be larger arrives truncated, with
+/// [`HeaderFlags::TRUNCATED`] set.
 pub const MAXIMUM_UDP_MESSAGE_BYTES: usize = 512;
 
 /// The largest message `RFC 7766` lets travel over TCP: its two-byte length prefix counts up to
@@ -267,7 +268,7 @@ pub struct Header {
     pub id: u16,
     /// The Query/Response (QR) bit, the opcode, AA, `TC`, recursion desired (RD), recursion
     /// available (RA) and the response code, packed.
-    pub flags: Flags,
+    pub flags: HeaderFlags,
     /// How many questions follow.
     #[doc(alias = "QDCOUNT")]
     pub question_count: u16,
@@ -295,7 +296,7 @@ impl Header {
         let f = |i: usize| u16::from_be_bytes([b[i], b[i + 1]]);
         Ok(Header {
             id: f(0),
-            flags: Flags::from(f(2)),
+            flags: HeaderFlags::from(f(2)),
             question_count: f(4),
             answer_count: f(6),
             authority_count: f(8),
@@ -328,7 +329,7 @@ impl Header {
     #[doc(alias = "RCODE")]
     pub fn response_code(&self) -> ResponseCode {
         // The mask leaves four bits, so the narrowing keeps them all.
-        ResponseCode::from(u16::from(self.flags & Flags::RESPONSE_CODE_MASK) as u8)
+        ResponseCode::from(u16::from(self.flags & HeaderFlags::RESPONSE_CODE_MASK) as u8)
     }
 }
 
@@ -1062,7 +1063,7 @@ impl Query {
         let out = out.get_mut(..len).ok_or(Error::Overflow)?;
         Header {
             id: self.id,
-            flags: Flags::RECURSION_DESIRED,
+            flags: HeaderFlags::RECURSION_DESIRED,
             question_count: 1,
             ..Header::default()
         }
@@ -1070,7 +1071,7 @@ impl Query {
         let (q, tail) = out[HEADER_BYTES..].split_at_mut(name.len());
         q.copy_from_slice(name);
         tail[..2].copy_from_slice(&u16::from(RecordType::IPV4_ADDRESS).to_be_bytes());
-        tail[2..].copy_from_slice(&u16::from(Class::IN).to_be_bytes());
+        tail[2..].copy_from_slice(&u16::from(Class::INTERNET).to_be_bytes());
         Ok(len)
     }
 
@@ -1150,13 +1151,15 @@ impl Query {
     pub fn accept(&self, reply: &[u8]) -> core::result::Result<Answer, ReplyError> {
         let mut reader = Reader::new(reply).map_err(ReplyError::Malformed)?;
         let h = reader.header;
-        if !h.flags.contains(Flags::RESPONSE) || h.flags.intersects(Flags::OPERATION_CODE_MASK) {
+        if !h.flags.contains(HeaderFlags::RESPONSE)
+            || h.flags.intersects(HeaderFlags::OPERATION_CODE_MASK)
+        {
             return Err(ReplyError::NotAResponse);
         }
         if h.id != self.id {
             return Err(ReplyError::IdMismatch);
         }
-        if h.flags.contains(Flags::TRUNCATED) {
+        if h.flags.contains(HeaderFlags::TRUNCATED) {
             return Err(ReplyError::Truncated);
         }
         if h.question_count != 1 {
@@ -1170,7 +1173,7 @@ impl Query {
         let question = reader.question().map_err(ReplyError::Malformed)?;
         if question.name != self.name
             || question.record_type != RecordType::IPV4_ADDRESS
-            || question.class != Class::IN
+            || question.class != Class::INTERNET
         {
             return Err(ReplyError::QuestionMismatch);
         }
@@ -1184,7 +1187,7 @@ impl Query {
         let mut scan = answers.clone();
         for _ in 0..h.answer_count {
             let record = scan.record().map_err(ReplyError::Malformed)?;
-            if record.class != Class::IN {
+            if record.class != Class::INTERNET {
                 continue;
             }
             match record.record_type {
@@ -1210,7 +1213,7 @@ impl Query {
             let mut scan = answers.clone();
             for _ in 0..h.answer_count {
                 let Ok(record) = scan.record() else { break };
-                if record.class == Class::IN
+                if record.class == Class::INTERNET
                     && record.record_type == RecordType::CANONICAL_NAME
                     && record.name == owner
                 {
@@ -1234,7 +1237,7 @@ impl Query {
         let mut scan = answers;
         for _ in 0..h.answer_count {
             let Ok(record) = scan.record() else { break };
-            if record.class != Class::IN
+            if record.class != Class::INTERNET
                 || record.record_type != RecordType::IPV4_ADDRESS
                 || record.name != owner
             {

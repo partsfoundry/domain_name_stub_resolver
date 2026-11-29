@@ -67,7 +67,7 @@ fn the_name_decoder_is_total_and_in_bounds() {
 fn the_header_round_trips_on_every_value() {
     let h = Header {
         id: kani::any(),
-        flags: Flags::from(kani::any::<u16>()),
+        flags: HeaderFlags::from(kani::any::<u16>()),
         question_count: kani::any(),
         answer_count: kani::any(),
         authority_count: kani::any(),

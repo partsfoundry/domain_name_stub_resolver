@@ -58,7 +58,7 @@ fn answers(reply: &[u8], record_type: RecordType) -> Vec<Record<'_>> {
         let Ok(r) = reader.record() else {
             return found;
         };
-        if r.class == Class::IN && r.record_type == record_type {
+        if r.class == Class::INTERNET && r.record_type == record_type {
             found.push(r);
         }
     }

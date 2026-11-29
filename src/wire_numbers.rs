@@ -60,16 +60,16 @@ impl fmt::Debug for RecordType {
 }
 
 /// A record class, the sixteen-bit `CLASS` or `QCLASS` field (`RFC 1035` section 3.2.4). A host
-/// name lookup uses only [`Class::IN`]; any other value converts in and out unchanged.
+/// name lookup uses only [`Class::INTERNET`]; any other value converts in and out unchanged.
 ///
 /// `Debug` prints a named class by its constant and any other by its number.
 ///
 /// ```
 /// use domain_name_system::Class;
 ///
-/// assert_eq!(Class::from(1), Class::IN);
+/// assert_eq!(Class::from(1), Class::INTERNET);
 /// assert_eq!(u16::from(Class::from(3)), 3); // the Chaos class, unnamed here, kept as it came
-/// assert_eq!(format!("{:?}", Class::IN), "Class::IN");
+/// assert_eq!(format!("{:?}", Class::INTERNET), "Class::INTERNET");
 /// assert_eq!(format!("{:?}", Class::from(3)), "Class(3)");
 /// ```
 #[doc(alias = "CLASS")]
@@ -79,8 +79,9 @@ pub struct Class(u16);
 
 impl Class {
     /// The Internet class, the only one a host-name lookup uses.
+    #[doc(alias = "IN")]
     #[doc(alias = "Internet class")]
-    pub const IN: Class = Class(1);
+    pub const INTERNET: Class = Class(1);
 }
 
 impl From<u16> for Class {
@@ -98,7 +99,7 @@ impl From<Class> for u16 {
 impl fmt::Debug for Class {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match *self {
-            Class::IN => f.write_str("Class::IN"),
+            Class::INTERNET => f.write_str("Class::INTERNET"),
             Class(number) => write!(f, "Class({number})"),
         }
     }
@@ -155,52 +156,53 @@ impl fmt::Debug for ResponseCode {
 
 /// A header's sixteen flag bits, packed as the wire packs them (`RFC 1035` section 4.1.1): the
 /// Query/Response (QR) bit, the operation code, AA, `TC`, recursion desired (RD), recursion
-/// available (RA), the reserved Z bits and the response code.
+/// available (RA), the reserved Z bits and the response code. These are the message header's flags
+/// only; an extension record carries a flags word of its own, which this type does not describe.
 ///
 /// A set of bits in the shape the API Guidelines' `C-BITFLAG` asks for, written here rather than
 /// taken from a crate: the associated constants are single bits or fields, the operators combine
-/// and mask them, and [`Flags::contains`] and [`Flags::intersects`] test them. Bits this crate has
-/// no name for, and the values of the two fields, pass through unchanged.
+/// and mask them, and [`HeaderFlags::contains`] and [`HeaderFlags::intersects`] test them. Bits
+/// this crate has no name for, and the values of the two fields, pass through unchanged.
 ///
 /// `Debug` prints each named bit that is set by its constant, then any other bits as one
 /// hexadecimal number.
 ///
 /// ```
-/// use domain_name_system::Flags;
+/// use domain_name_system::HeaderFlags;
 ///
-/// let mut flags = Flags::RESPONSE | Flags::RECURSION_DESIRED;
-/// assert!(flags.contains(Flags::RESPONSE));
-/// assert!(!flags.intersects(Flags::TRUNCATED | Flags::OPERATION_CODE_MASK));
-/// flags.insert(Flags::from(0x0083)); // RA and response code 3, which have no constant
+/// let mut flags = HeaderFlags::RESPONSE | HeaderFlags::RECURSION_DESIRED;
+/// assert!(flags.contains(HeaderFlags::RESPONSE));
+/// assert!(!flags.intersects(HeaderFlags::TRUNCATED | HeaderFlags::OPERATION_CODE_MASK));
+/// flags.insert(HeaderFlags::from(0x0083)); // RA and response code 3, which have no constant
 /// assert_eq!(u16::from(flags), 0x8183);
-/// assert_eq!(format!("{flags:?}"), "Flags(RESPONSE | RECURSION_DESIRED | 0x0083)");
-/// flags.remove(Flags::RESPONSE);
-/// assert_eq!(flags & Flags::RESPONSE_CODE_MASK, Flags::from(3));
+/// assert_eq!(format!("{flags:?}"), "HeaderFlags(RESPONSE | RECURSION_DESIRED | 0x0083)");
+/// flags.remove(HeaderFlags::RESPONSE);
+/// assert_eq!(flags & HeaderFlags::RESPONSE_CODE_MASK, HeaderFlags::from(3));
 /// ```
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Default)]
-pub struct Flags(u16);
+pub struct HeaderFlags(u16);
 
-impl Flags {
+impl HeaderFlags {
     /// The response bit: set in a reply.
     #[doc(alias = "QR")]
-    pub const RESPONSE: Flags = Flags(0x8000);
+    pub const RESPONSE: HeaderFlags = HeaderFlags(0x8000);
     /// The operation code field. A standard query has operation code 0.
     #[doc(alias = "OPCODE")]
-    pub const OPERATION_CODE_MASK: Flags = Flags(0x7800);
+    pub const OPERATION_CODE_MASK: HeaderFlags = HeaderFlags(0x7800);
     /// Truncated: the server had more to say than the transport carried.
     #[doc(alias = "TC")]
-    pub const TRUNCATED: Flags = Flags(0x0200);
+    pub const TRUNCATED: HeaderFlags = HeaderFlags(0x0200);
     /// Recursion desired. A stub resolver always sets it, because it asks a recursive server to do
     /// the walk from the root that a stub does not.
     #[doc(alias = "RD")]
-    pub const RECURSION_DESIRED: Flags = Flags(0x0100);
+    pub const RECURSION_DESIRED: HeaderFlags = HeaderFlags(0x0100);
     /// The response code field, the low four bits.
     #[doc(alias = "RCODE")]
-    pub const RESPONSE_CODE_MASK: Flags = Flags(0x000f);
+    pub const RESPONSE_CODE_MASK: HeaderFlags = HeaderFlags(0x000f);
 
     /// No bit set.
-    pub const fn empty() -> Flags {
-        Flags(0)
+    pub const fn empty() -> HeaderFlags {
+        HeaderFlags(0)
     }
 
     /// Whether no bit is set.
@@ -209,49 +211,49 @@ impl Flags {
     }
 
     /// Whether every bit set in `other` is set here.
-    pub const fn contains(self, other: Flags) -> bool {
+    pub const fn contains(self, other: HeaderFlags) -> bool {
         self.0 & other.0 == other.0
     }
 
     /// Whether any bit set in `other` is set here.
-    pub const fn intersects(self, other: Flags) -> bool {
+    pub const fn intersects(self, other: HeaderFlags) -> bool {
         self.0 & other.0 != 0
     }
 
     /// Set every bit set in `other`.
-    pub fn insert(&mut self, other: Flags) {
+    pub fn insert(&mut self, other: HeaderFlags) {
         self.0 |= other.0;
     }
 
     /// Clear every bit set in `other`.
-    pub fn remove(&mut self, other: Flags) {
+    pub fn remove(&mut self, other: HeaderFlags) {
         self.0 &= !other.0;
     }
 }
 
-impl From<u16> for Flags {
-    fn from(bits: u16) -> Flags {
-        Flags(bits)
+impl From<u16> for HeaderFlags {
+    fn from(bits: u16) -> HeaderFlags {
+        HeaderFlags(bits)
     }
 }
 
-impl From<Flags> for u16 {
-    fn from(flags: Flags) -> u16 {
+impl From<HeaderFlags> for u16 {
+    fn from(flags: HeaderFlags) -> u16 {
         flags.0
     }
 }
 
 /// The single bits `Debug` prints by name, in wire order. The two fields are numbers, not bits,
 /// so their values print with the rest.
-const NAMED_BITS: [(Flags, &str); 3] = [
-    (Flags::RESPONSE, "RESPONSE"),
-    (Flags::TRUNCATED, "TRUNCATED"),
-    (Flags::RECURSION_DESIRED, "RECURSION_DESIRED"),
+const NAMED_BITS: [(HeaderFlags, &str); 3] = [
+    (HeaderFlags::RESPONSE, "RESPONSE"),
+    (HeaderFlags::TRUNCATED, "TRUNCATED"),
+    (HeaderFlags::RECURSION_DESIRED, "RECURSION_DESIRED"),
 ];
 
-impl fmt::Debug for Flags {
+impl fmt::Debug for HeaderFlags {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("Flags(")?;
+        f.write_str("HeaderFlags(")?;
         let mut rest = *self;
         let mut first = true;
         for (bit, name) in NAMED_BITS {
@@ -274,63 +276,63 @@ impl fmt::Debug for Flags {
     }
 }
 
-impl BitOr for Flags {
-    type Output = Flags;
-    fn bitor(self, other: Flags) -> Flags {
-        Flags(self.0 | other.0)
+impl BitOr for HeaderFlags {
+    type Output = HeaderFlags;
+    fn bitor(self, other: HeaderFlags) -> HeaderFlags {
+        HeaderFlags(self.0 | other.0)
     }
 }
 
-impl BitOrAssign for Flags {
-    fn bitor_assign(&mut self, other: Flags) {
+impl BitOrAssign for HeaderFlags {
+    fn bitor_assign(&mut self, other: HeaderFlags) {
         self.0 |= other.0;
     }
 }
 
-impl BitAnd for Flags {
-    type Output = Flags;
-    fn bitand(self, other: Flags) -> Flags {
-        Flags(self.0 & other.0)
+impl BitAnd for HeaderFlags {
+    type Output = HeaderFlags;
+    fn bitand(self, other: HeaderFlags) -> HeaderFlags {
+        HeaderFlags(self.0 & other.0)
     }
 }
 
-impl BitAndAssign for Flags {
-    fn bitand_assign(&mut self, other: Flags) {
+impl BitAndAssign for HeaderFlags {
+    fn bitand_assign(&mut self, other: HeaderFlags) {
         self.0 &= other.0;
     }
 }
 
-impl BitXor for Flags {
-    type Output = Flags;
-    fn bitxor(self, other: Flags) -> Flags {
-        Flags(self.0 ^ other.0)
+impl BitXor for HeaderFlags {
+    type Output = HeaderFlags;
+    fn bitxor(self, other: HeaderFlags) -> HeaderFlags {
+        HeaderFlags(self.0 ^ other.0)
     }
 }
 
-impl BitXorAssign for Flags {
-    fn bitxor_assign(&mut self, other: Flags) {
+impl BitXorAssign for HeaderFlags {
+    fn bitxor_assign(&mut self, other: HeaderFlags) {
         self.0 ^= other.0;
     }
 }
 
 /// The bits set here and not in `other`.
-impl Sub for Flags {
-    type Output = Flags;
-    fn sub(self, other: Flags) -> Flags {
-        Flags(self.0 & !other.0)
+impl Sub for HeaderFlags {
+    type Output = HeaderFlags;
+    fn sub(self, other: HeaderFlags) -> HeaderFlags {
+        HeaderFlags(self.0 & !other.0)
     }
 }
 
-impl SubAssign for Flags {
-    fn sub_assign(&mut self, other: Flags) {
+impl SubAssign for HeaderFlags {
+    fn sub_assign(&mut self, other: HeaderFlags) {
         self.0 &= !other.0;
     }
 }
 
 /// Every one of the sixteen bits flipped, the two fields' included.
-impl Not for Flags {
-    type Output = Flags;
-    fn not(self) -> Flags {
-        Flags(!self.0)
+impl Not for HeaderFlags {
+    type Output = HeaderFlags;
+    fn not(self) -> HeaderFlags {
+        HeaderFlags(!self.0)
     }
 }
