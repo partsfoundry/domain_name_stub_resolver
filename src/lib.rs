@@ -1,8 +1,10 @@
-//! **The Domain Name System (DNS) wire format a stub resolver needs** (`RFC 1035`; `RFC 7766` for the Transmission Control Protocol, TCP), as pure
-//! computation: the bytes of a query for one name's records of one type, and the checks a reply must pass
-//! before any record in it is believed. Records come back with their data raw, and decoders read the
-//! Internet Protocol version 4 (IPv4) and version 6 (IPv6) addresses of A and AAAA records. No socket, timer or policy; which program sends these
-//! bytes, and which names a client may ask about, are the caller's policy.
+//! **The logic of a Domain Name System (DNS) stub resolver** (`RFC 1123` section 6.1.3.1), without
+//! sockets: build a question for any record type, check the reply against it, and get back the
+//! verified records. `RFC 1035` defines the wire format, and `RFC 7766` its use over the Transmission
+//! Control Protocol (TCP). Records come back with their data raw, and decoders read the Internet
+//! Protocol version 4 (IPv4) and version 6 (IPv6) addresses of A and AAAA records. No socket, timer
+//! or policy; which program sends these bytes, and which names a client may ask about, are the
+//! caller's policy.
 //!
 //! Every byte parsed here came from a server the client may not trust, so the parser is total (Kani
 //! proves the name decoder, the header codec, the TCP reassembly and the address decoders, and this crate's `fuzz/`
@@ -19,7 +21,7 @@
 //! ```
 //! use core::net::Ipv4Addr;
 //!
-//! use domain_name_system::Query;
+//! use domain_name_stub_resolver::Query;
 //!
 //! # fn main() -> Result<(), Box<dyn std::error::Error>> {
 //! let query = Query::new(0x4e1f, "packages.example.test")?;
@@ -371,7 +373,7 @@ impl Name {
     /// them itself.
     ///
     /// ```
-    /// use domain_name_system::{Error, Name};
+    /// use domain_name_stub_resolver::{Error, Name};
     ///
     /// let name = Name::from_dotted("example.test.").unwrap();
     /// assert_eq!(name.as_bytes(), b"\x07example\x04test\x00");
@@ -454,7 +456,7 @@ impl Name {
     /// ask about `example.test` and every name under it, and about nothing else.
     ///
     /// ```
-    /// use domain_name_system::Name;
+    /// use domain_name_stub_resolver::Name;
     ///
     /// let zone = Name::from_dotted("example.test").unwrap();
     /// assert!(Name::from_dotted("packages.EXAMPLE.test").unwrap().is_within(&zone));
@@ -577,7 +579,7 @@ impl core::fmt::Display for Name {
 /// pointer back to the first:
 ///
 /// ```
-/// use domain_name_system::{Error, Name, decode_name};
+/// use domain_name_stub_resolver::{Error, Name, decode_name};
 ///
 /// # fn main() -> Result<(), Error> {
 /// let message = b"\x07example\x04test\x00\x03www\xc0\x00";
@@ -831,7 +833,7 @@ impl Record<'_> {
     ///
     /// ```
     /// use core::net::Ipv4Addr;
-    /// use domain_name_system::{Query, RecordType};
+    /// use domain_name_stub_resolver::{Query, RecordType};
     ///
     /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
     /// let query = Query::new(7, "example.test")?;
@@ -1162,7 +1164,7 @@ impl Query {
     /// # Examples
     ///
     /// ```
-    /// use domain_name_system::{Error, Name, Query, RecordType};
+    /// use domain_name_stub_resolver::{Error, Name, Query, RecordType};
     ///
     /// # fn main() -> Result<(), Error> {
     /// let query = Query::new(0x4e1f, "packages.example.test")?;
@@ -1202,9 +1204,9 @@ impl Query {
     /// # Examples
     ///
     /// ```
-    /// use domain_name_system::{Name, Query, RecordType};
+    /// use domain_name_stub_resolver::{Name, Query, RecordType};
     ///
-    /// # fn main() -> Result<(), domain_name_system::Error> {
+    /// # fn main() -> Result<(), domain_name_stub_resolver::Error> {
     /// let name = Name::from_dotted("packages.example.test")?;
     /// let query = Query::with_record_type(0x4e1f, name, RecordType::IPV6_ADDRESS);
     /// let mut datagram = [0u8; 512];
@@ -1247,7 +1249,7 @@ impl Query {
     /// # Examples
     ///
     /// ```
-    /// use domain_name_system::{Error, MAXIMUM_UDP_MESSAGE_BYTES, Query};
+    /// use domain_name_stub_resolver::{Error, MAXIMUM_UDP_MESSAGE_BYTES, Query};
     ///
     /// # fn main() -> Result<(), Error> {
     /// let query = Query::new(0x4e1f, "example.test")?;
@@ -1291,7 +1293,7 @@ impl Query {
     /// # Examples
     ///
     /// ```
-    /// use domain_name_system::{Error, Query};
+    /// use domain_name_stub_resolver::{Error, Query};
     ///
     /// # fn main() -> Result<(), Error> {
     /// let query = Query::new(0x4e1f, "example.test")?;
@@ -1334,7 +1336,7 @@ impl Query {
     ///
     /// ```
     /// use core::net::Ipv4Addr;
-    /// use domain_name_system::{Query, ReplyError};
+    /// use domain_name_stub_resolver::{Query, ReplyError};
     ///
     /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
     /// let query = Query::new(0x4e1f, "packages.example.test")?;
@@ -1486,7 +1488,7 @@ fn response_code_reject(code: ResponseCode) -> ReplyError {
 /// # Examples
 ///
 /// ```
-/// use domain_name_system::{Query, TcpReply};
+/// use domain_name_stub_resolver::{Query, TcpReply};
 ///
 /// let query = Query::new(7, "example.test").unwrap();
 /// let mut out = [0u8; 514];
@@ -1543,7 +1545,7 @@ impl<'a> TcpReply<'a> {
     /// refusals of a reply too long for its buffer and of bytes past the end:
     ///
     /// ```
-    /// use domain_name_system::{Error, TcpReply};
+    /// use domain_name_stub_resolver::{Error, TcpReply};
     ///
     /// # fn main() -> Result<(), Error> {
     /// let mut buffer = [0u8; 8];

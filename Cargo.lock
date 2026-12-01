@@ -3,5 +3,5 @@
 version = 4
 
 [[package]]
-name = "domain_name_system"
+name = "domain_name_stub_resolver"
 version = "0.1.0-pre.3"

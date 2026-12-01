@@ -9,7 +9,7 @@
 
 use core::net::{Ipv4Addr, Ipv6Addr};
 
-use domain_name_system::{
+use domain_name_stub_resolver::{
     Class, Error, Header, HeaderFlags, MAXIMUM_CHAIN, MAXIMUM_COMPRESSION_POINTERS, Name, Query,
     Reader, RecordType, ReplyError, ResponseCode, TcpReply, canonical_name_target, decode_name,
 };
@@ -880,7 +880,7 @@ fn a_name_prints_and_parses_as_its_dotted_form() {
 fn the_sizes_the_crate_documents_are_the_sizes_it_has() {
     use core::mem::size_of;
 
-    use domain_name_system::Answer;
+    use domain_name_stub_resolver::Answer;
     assert_eq!(size_of::<Name>(), 256);
     assert_eq!(size_of::<Answer>(), 296);
     assert_eq!(size_of::<Result<Answer, ReplyError>>(), 296);

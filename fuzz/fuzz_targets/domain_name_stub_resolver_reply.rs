@@ -22,7 +22,7 @@
 
 #![no_main]
 
-use domain_name_system::{
+use domain_name_stub_resolver::{
     Class, Header, Name, Query, Reader, Record, RecordType, TcpReply, canonical_name_target,
     decode_name,
 };

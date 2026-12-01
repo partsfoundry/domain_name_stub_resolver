@@ -9,14 +9,14 @@ cargo-fuzz = true
 
 [dependencies]
 libfuzzer-sys = "0.4"
-domain_name_system = { path = ".." }
+domain_name_stub_resolver = { path = ".." }
 
 [workspace]
 members = ["."]
 
 [[bin]]
-name = "domain_name_system_reply"
-path = "fuzz_targets/domain_name_system_reply.rs"
+name = "domain_name_stub_resolver_reply"
+path = "fuzz_targets/domain_name_stub_resolver_reply.rs"
 test = false
 doc = false
 bench = false

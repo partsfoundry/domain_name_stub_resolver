@@ -1,7 +1,7 @@
 //! The wire-number newtypes: their named constants, their conversions to and from the number, their
 //! `Debug` output, and every operator and method on `HeaderFlags`.
 
-use domain_name_system::{Class, HeaderFlags, RecordType, ResponseCode};
+use domain_name_stub_resolver::{Class, HeaderFlags, RecordType, ResponseCode};
 
 #[test]
 fn each_named_constant_carries_its_number_on_the_wire() {

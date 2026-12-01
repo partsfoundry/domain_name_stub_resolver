@@ -1,4 +1,4 @@
-Falsifies `domain_name_system::proofs::the_header_round_trips_on_every_value`.
+Falsifies `domain_name_stub_resolver::proofs::the_header_round_trips_on_every_value`.
 
 The defect: `Header::write` puts the authority and additional counts in each other's places.
 

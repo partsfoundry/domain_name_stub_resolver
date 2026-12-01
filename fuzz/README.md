@@ -1,4 +1,4 @@
-# Fuzz targets of `domain_name_system`
+# Fuzz targets of `domain_name_stub_resolver`
 
 The targets use cargo-fuzz and need a nightly toolchain. From the repository root:
 
@@ -17,9 +17,9 @@ cargo +nightly fuzz run <target> "$TMPDIR/work" corpus/<target>
 
 Each `corpus/<target>` directory holds the inputs a run starts from. A crash input is not committed: it becomes a regression test in the crate, beside the code it broke.
 
-`corpus/domain_name_system_reply` also holds copies of the inputs in `tests/fixtures`.
+`corpus/domain_name_stub_resolver_reply` also holds copies of the inputs in `tests/fixtures`.
 
-## `domain_name_system_reply`
+## `domain_name_stub_resolver_reply`
 
 The real captures in `tests/fixtures` seed the target unmodified, and the fuzz run passes that
 directory read-only, as it passes every seed directory.

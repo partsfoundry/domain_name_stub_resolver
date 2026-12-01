@@ -1,16 +1,16 @@
-# domain_name_system
+# domain_name_stub_resolver
 
-[![check](https://github.com/partsfoundry/domain_name_system/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/partsfoundry/domain_name_system/actions/workflows/ci.yml?query=branch%3Amain)
-[![proofs](https://github.com/partsfoundry/domain_name_system/actions/workflows/proofs.yml/badge.svg?branch=main)](https://github.com/partsfoundry/domain_name_system/actions/workflows/proofs.yml?query=branch%3Amain)
-[![license](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](https://github.com/partsfoundry/domain_name_system#license)
-[![minimum Rust version](https://img.shields.io/badge/rust-1.88%2B-blue.svg)](https://github.com/partsfoundry/domain_name_system/blob/main/Cargo.toml)
+[![check](https://github.com/partsfoundry/domain_name_stub_resolver/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/partsfoundry/domain_name_stub_resolver/actions/workflows/ci.yml?query=branch%3Amain)
+[![proofs](https://github.com/partsfoundry/domain_name_stub_resolver/actions/workflows/proofs.yml/badge.svg?branch=main)](https://github.com/partsfoundry/domain_name_stub_resolver/actions/workflows/proofs.yml?query=branch%3Amain)
+[![license](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](https://github.com/partsfoundry/domain_name_stub_resolver#license)
+[![minimum Rust version](https://img.shields.io/badge/rust-1.88%2B-blue.svg)](https://github.com/partsfoundry/domain_name_stub_resolver/blob/main/Cargo.toml)
 
-The Domain Name System (DNS) wire format a stub resolver needs, as pure computation. `RFC 1035` defines it, and `RFC 7766` defines its use over the Transmission Control Protocol (TCP).
-It writes the bytes of a query for one name's records of any one type. It also runs the checks a reply must
-pass before the caller believes any record in it, and returns the records of that type. Each record's data comes raw, and two
-decoders read the Internet Protocol version 4 (IPv4) and version 6 (IPv6) addresses of A and AAAA records. `no_std`, no dependencies, no `unsafe`. There is no socket, no timer and no
-policy. Which program sends these bytes, and which names a client may ask about, are the caller's
-business.
+The logic of a Domain Name System (DNS) stub resolver (`RFC 1123` section 6.1.3.1), without sockets: build a question for any
+record type, check the reply against it, and get back the verified records. `RFC 1035` defines the wire format, and `RFC 7766`
+defines its use over the Transmission Control Protocol (TCP). Each record's data comes raw, and two decoders read the Internet
+Protocol version 4 (IPv4) and version 6 (IPv6) addresses of A and AAAA records. `no_std`, no dependencies, no `unsafe`. There
+is no socket, no timer and no policy. Which program sends these bytes, and which names a client may ask about, are the
+caller's business.
 
 Every byte parsed here came from a server the caller may not trust, so the parser is total on any
 input. `Query::accept` believes as little as it can. It takes only the records of the type asked for, owned by the end of
@@ -25,7 +25,7 @@ lists its nine refusals in the order the checks run.
 ```rust
 use core::net::Ipv4Addr;
 
-use domain_name_system::{Query, ReplyError};
+use domain_name_stub_resolver::{Query, ReplyError};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let query = Query::new(0x4e1f, "packages.example.test")?;
