@@ -953,7 +953,8 @@ pub enum ReplyError {
     /// loops.
     ChainTooLong,
     /// The name exists and has no record of the type asked for, or the answer holds such records
-    /// only for other names.
+    /// only for other names. RFC 2308 calls this answer NODATA.
+    #[doc(alias = "NODATA")]
     NoRecord,
 }
 
