@@ -1,0 +1,6 @@
+# <path> <token> <reason>
+# AAAA is the mnemonic RFC 3596 gives the IPv6 address record type; it abbreviates no words, so no
+# expansion can spell it. Each file names it beside IPv6 at its first use.
+README.md AAAA RFC 3596 record type mnemonic, not an abbreviation of words
+CHANGELOG.md AAAA RFC 3596 record type mnemonic, not an abbreviation of words
+src/lib.rs AAAA RFC 3596 record type mnemonic, not an abbreviation of words
