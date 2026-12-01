@@ -55,8 +55,8 @@ Notes on each:
 - `NXDOMAIN`: `NoSuchName`, from all three.
 - Truncation: the query carries no `EDNS` option, so a server must fit its reply in 512 bytes, and
   these `TXT` sets (1176 bytes) do not. All three servers set the truncated flag and sent a
-  partial reply, `accept` refused it as `ReplyError::Truncated` before looking at any record,
-  and the retry over TCP with `TcpReply` collected the whole message and `accept` believed it. A
+  partial reply. `accept` refused it as `ReplyError::Truncated` before looking at any record.
+  The retry over TCP with `TcpReply` collected the whole message, and `accept` believed it. A
   few other large `TXT` sets (`microsoft.com`, 62 records in 4771 bytes; `amazon.com`, 67 records in
   5626 bytes) went the same way against `1.1.1.1`. The example's TCP buffer is the full
   `MAXIMUM_TCP_MESSAGE_BYTES + 2`; a buffer of 514 bytes or less could not hold these.
