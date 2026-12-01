@@ -185,7 +185,7 @@ fn the_dotted_parse_accepts_exactly_names() {
 /// either side of its own is reachable.
 const DATA: usize = 17;
 
-/// Falsification: replayable `falsifications/proofs.the_address_decoders_take_exactly_their_records.patch`
+/// Falsification: replayable `falsifications/proofs.the_typed_decoders_take_exactly_their_records.patch`
 /// **Each address decoder answers `Some` for exactly the records of its type, and agrees with the
 /// length check `Query::accept` runs.** For every type, class and data of up to [`DATA`] bytes,
 /// [`Record::ipv4_address`] gives the data's four bytes exactly when the record is class `IN`, type A
@@ -195,7 +195,7 @@ const DATA: usize = 17;
 /// class is ever read as an address.
 #[kani::proof]
 #[kani::unwind(18)]
-fn the_address_decoders_take_exactly_their_records() {
+fn the_typed_decoders_take_exactly_their_records() {
     let bytes: [u8; DATA] = kani::any();
     let length: usize = kani::any();
     kani::assume(length <= DATA);

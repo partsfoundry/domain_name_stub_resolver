@@ -1,4 +1,4 @@
-Falsifies `domain_name_stub_resolver::proofs::the_address_decoders_take_exactly_their_records`.
+Falsifies `domain_name_stub_resolver::proofs::the_typed_decoders_take_exactly_their_records`.
 
 The defect: `Record::ipv6_address` no longer checks the class, so an AAAA record of class `CH` or
 any other reads as an Internet address.

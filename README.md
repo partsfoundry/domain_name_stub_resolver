@@ -76,7 +76,7 @@ Five Kani harnesses in `src/proofs.rs` prove five things:
 - `the_header_round_trips_on_every_value`: a header written and parsed again is the header.
 - `tcp_reassembly_is_total_and_honest`: `TcpReply` is total on any split of its input and refuses a
   reply longer than it announced.
-- `the_address_decoders_take_exactly_their_records`: `Record::ipv4_address` and
+- `the_typed_decoders_take_exactly_their_records`: `Record::ipv4_address` and
   `Record::ipv6_address` give `Some` for exactly the class-`IN` records of their type and length, and
   agree with the length check `Query::accept` runs.
 - `the_dotted_parse_accepts_exactly_names`: `Name::from_dotted_bytes` never panics and accepts exactly
