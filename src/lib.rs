@@ -1318,29 +1318,22 @@ impl Query {
     }
 
     /// **Judge a reply**, and return the records of the type asked for that it gives for our name,
-    /// only if every check [`ReplyError`] lists passes. Total on any input: a reply cannot panic
-    /// this, and that is fuzzed.
-    ///
-    /// The checks are the same for every type: the transaction id, the response flag and opcode,
-    /// the truncation flag, the question echoed with the type asked for and class `IN`, the
-    /// response code, then the canonical name chain from our name, and only records owned by its
-    /// end. Every record in the answer section is read before any is believed, and an A or AAAA
-    /// record of class `IN` whose data is not four or sixteen bytes refuses the whole reply.
+    /// only if every check [`ReplyError`] lists passes; the checks are the same for every type.
+    /// Every record in the answer section is read before any is believed, and an A or AAAA record
+    /// of class `IN` whose data is not four or sixteen bytes refuses the whole reply. Total on any
+    /// input: a reply cannot panic this, and that is fuzzed.
     ///
     /// # Examples
-    ///
-    /// A reply as a recursive server sends it, the owner a compression pointer to the question:
     ///
     /// ```
     /// use core::net::Ipv4Addr;
     /// use domain_name_stub_resolver::{Query, ReplyError};
     ///
-    /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
     /// let query = Query::new(0x4e1f, "packages.example.test")?;
     /// let mut request = [0u8; 512];
     /// let n = query.request(&mut request)?;
     ///
-    /// // The reply: our header with QR and RA set, our question back, then one A record.
+    /// // A recursive server's reply: our header with QR and RA set, our question, one A record.
     /// let mut reply = request[..n].to_vec();
     /// reply[2] |= 0x80; // QR: a response
     /// reply[3] |= 0x80; // RA
@@ -1358,8 +1351,7 @@ impl Query {
     /// // The same bytes under somebody else's transaction id are not an answer to us.
     /// reply[1] ^= 1;
     /// assert_eq!(query.accept(&reply), Err(ReplyError::IdMismatch));
-    /// # Ok(())
-    /// # }
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     ///
     /// # Errors
