@@ -25,7 +25,7 @@ sentence beside it.
   of other than four.
 - `RecordType::IPV6_ADDRESS` names type 28, AAAA, and `Debug` prints it by name.
 - Breaking: `ReplyError::NoIpv4Address` becomes `ReplyError::NoRecord`: the reply
-  gives the name no record of the type asked for, the answer RFC 2308 calls NODATA, and the
+  gives the name no record of the type asked for, the answer `RFC 2308` calls `NODATA`, and the
   documentation finds it under that alias.
 - `Answer` shrinks from 296 bytes to 288, and `Result<Answer, ReplyError>` from 304 to 288. These are this
   release's sizes, not a promise.
