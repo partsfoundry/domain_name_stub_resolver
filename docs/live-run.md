@@ -2,15 +2,20 @@
 
 The crate's tests read captured bytes and hand-built forgeries. This run checks it against live
 servers: the example `examples/live_query.rs` builds each query with `Query::with_record_type` and
-`Query::request`, sends it in one UDP datagram from the standard library, and gives the reply to
+`Query::request`, sends it in one User Datagram Protocol (UDP) datagram from the standard library, and gives the reply to
 `Query::accept`. Its output is checked against `dig`.
 
 ```sh
 cargo run --example live_query -- SERVER NAME [TYPE] [--save FILE]
 ```
 
-When `accept` says `ReplyError::Truncated`, the example asks again over TCP with
+When `accept` says `ReplyError::Truncated`, the example asks again over the Transmission Control Protocol (TCP) with
 `Query::request_tcp` and `TcpReply`, and judges that reply the same way.
+
+The record types named below are the Internet Protocol version 4 address record (A), the version 6
+address record (AAAA), the canonical name record (CNAME), the text record (TXT), the name server
+record (NS) and the mail exchange record (MX). The Extension Mechanisms for DNS (EDNS) option lets
+a client announce that it accepts a reply larger than 512 bytes.
 
 ## The run
 
