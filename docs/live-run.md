@@ -12,10 +12,10 @@ cargo run --example live_query -- SERVER NAME [TYPE] [--save FILE]
 When `accept` says `ReplyError::Truncated`, the example asks again over the Transmission Control Protocol (TCP) with
 `Query::request_tcp` and `TcpReply`, and judges that reply the same way.
 
-The record types named below are the Internet Protocol version 4 address record (A), the version 6
-address record (AAAA), the canonical name record (CNAME), the text record (TXT), the name server
-record (NS) and the mail exchange record (MX). The Extension Mechanisms for DNS (EDNS) option lets
-a client announce that it accepts a reply larger than 512 bytes.
+The record types named below are the ones the Domain Name System (DNS) defines: `A` for an Internet
+Protocol version 4 address, `AAAA` for a version 6 address, `CNAME` for a canonical name, `TXT` for text,
+`NS` for a name server and `MX` for a mail exchange. The `EDNS` option lets a client announce that it
+accepts a reply larger than 512 bytes.
 
 ## The run
 
@@ -34,30 +34,30 @@ Every case gave the same result from all three servers, and every result matched
 | case | question | result | `dig` |
 |---|---|---|---|
 | both address types | `example.com` A | 2 records: 104.20.23.154, 172.66.147.243 | same two, `NOERROR` |
-| both address types | `example.com` AAAA | 2 records: 2606:4700:10::6814:179a, 2606:4700:10::ac42:93f3 | same two, `NOERROR` |
+| both address types | `example.com` `AAAA` | 2 records: 2606:4700:10::6814:179a, 2606:4700:10::ac42:93f3 | same two, `NOERROR` |
 | canonical name chain | `www.github.com` A | 1 record, owner `github.com`, address 140.82.114.3 | `www.github.com CNAME github.com`, then the same A record |
-| canonical name record | `www.github.com` CNAME | 1 record, target `github.com`, no chain followed | same |
-| no data (`NODATA`) | `www.github.com` AAAA | `NoRecord` | `NOERROR`, the CNAME and no AAAA |
+| canonical name record | `www.github.com` `CNAME` | 1 record, target `github.com`, no chain followed | same |
+| no data (`NODATA`) | `www.github.com` `AAAA` | `NoRecord` | `NOERROR`, the `CNAME` and no `AAAA` |
 | no such name | `nosuch.invalid` A | `NoSuchName` | `NXDOMAIN` |
-| truncated over UDP | `google.com` TXT | UDP: `Truncated`; TCP: 17 records in 1176 bytes | `+tcp`: 17 records |
-| other types, raw data | `example.com` NS, MX, TXT | NS 2 records, TXT 2 records, MX 1 record (a null MX); data comes raw | same counts |
+| truncated over UDP | `google.com` `TXT` | UDP: `Truncated`; TCP: 17 records in 1176 bytes | `+tcp`: 17 records |
+| other types, raw data | `example.com` `NS`, `MX`, `TXT` | `NS` 2 records, `TXT` 2 records, `MX` 1 record (a null `MX`); data comes raw | same counts |
 
 Notes on each:
 
-- A and AAAA: the order of the records differs between servers, and the decoded addresses are the
+- A and `AAAA`: the order of the records differs between servers, and the decoded addresses are the
   set `dig` prints.
 - The chain: `accept` returns only the A record, owned by the end of the chain, and reports
-  `github.com` as the owner. `dig` prints the CNAME record too, so it shows two answer lines to
+  `github.com` as the owner. `dig` prints the `CNAME` record too, so it shows two answer lines to
   the crate's one record.
-- `NODATA`: the reply is `NOERROR` with a CNAME and no AAAA record, so the crate answers `NoRecord`
-  for the name asked, as the documentation of that variant says. `ipv4.google.com` AAAA gave the
+- `NODATA`: the reply is `NOERROR` with a `CNAME` and no `AAAA` record, so the crate answers `NoRecord`
+  for the name asked, as the documentation of that variant says. `ipv4.google.com` `AAAA` gave the
   same.
 - `NXDOMAIN`: `NoSuchName`, from all three.
-- Truncation: the query carries no EDNS option, so a server must fit its reply in 512 bytes, and
-  these TXT sets (1176 bytes) do not. All three servers set the truncated flag and sent a
+- Truncation: the query carries no `EDNS` option, so a server must fit its reply in 512 bytes, and
+  these `TXT` sets (1176 bytes) do not. All three servers set the truncated flag and sent a
   partial reply, `accept` refused it as `ReplyError::Truncated` before looking at any record,
   and the retry over TCP with `TcpReply` collected the whole message and `accept` believed it. A
-  few other large TXT sets (`microsoft.com`, 62 records in 4771 bytes; `amazon.com`, 67 records in
+  few other large `TXT` sets (`microsoft.com`, 62 records in 4771 bytes; `amazon.com`, 67 records in
   5626 bytes) went the same way against `1.1.1.1`. The example's TCP buffer is the full
   `MAXIMUM_TCP_MESSAGE_BYTES + 2`; a buffer of 514 bytes or less could not hold these.
 
