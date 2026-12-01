@@ -7,12 +7,11 @@
 //! time to live values that differ along a chain. The rest are built by hand below, one per check, because nobody
 //! captures a forgery.
 
-use core::net::Ipv4Addr;
+use core::net::{Ipv4Addr, Ipv6Addr};
 
 use domain_name_system::{
-    Class, Error, Header, HeaderFlags, MAXIMUM_CHAIN, MAXIMUM_COMPRESSION_POINTERS,
-    MAXIMUM_IPV4_ADDRESSES, Name, Query, Reader, RecordType, ReplyError, ResponseCode, TcpReply,
-    canonical_name_target, decode_name,
+    Class, Error, Header, HeaderFlags, MAXIMUM_CHAIN, MAXIMUM_COMPRESSION_POINTERS, Name, Query,
+    Reader, RecordType, ReplyError, ResponseCode, TcpReply, canonical_name_target, decode_name,
 };
 
 /// `example.com` A, id 0x1111: two A records, owners compressed to the question.
@@ -28,8 +27,8 @@ fn a_real_reply_with_two_ipv4_addresses_gives_both_in_order() {
     let query = Query::new(0x1111, "example.com").unwrap();
     let answer = query.accept(REAL_EXAMPLE).unwrap();
     assert_eq!(
-        answer.ipv4_addresses(),
-        &[
+        answer.ipv4_addresses().collect::<Vec<_>>(),
+        [
             Ipv4Addr::new(104, 20, 23, 154),
             Ipv4Addr::new(172, 66, 147, 243)
         ]
@@ -45,7 +44,10 @@ fn a_real_reply_with_two_ipv4_addresses_gives_both_in_order() {
 fn a_real_canonical_name_is_followed_and_the_shortest_time_to_live_wins() {
     let query = Query::new(0x2222, "www.github.com").unwrap();
     let answer = query.accept(REAL_GITHUB).unwrap();
-    assert_eq!(answer.ipv4_addresses(), &[Ipv4Addr::new(140, 82, 116, 3)]);
+    assert_eq!(
+        answer.ipv4_addresses().collect::<Vec<_>>(),
+        [Ipv4Addr::new(140, 82, 116, 3)]
+    );
     assert_eq!(
         answer.canonical(),
         &Name::from_dotted("github.com").unwrap()
@@ -162,7 +164,7 @@ impl Reply {
         Query::new(OUR_ID, OURS)
             .unwrap()
             .accept(&self.bytes)
-            .map(|a| a.ipv4_addresses().iter().map(Ipv4Addr::octets).collect())
+            .map(|a| a.ipv4_addresses().map(|address| address.octets()).collect())
     }
 }
 
@@ -265,12 +267,12 @@ fn an_ipv4_address_for_another_name_is_never_taken() {
         .a(OURS, [10, 0, 2, 9]);
     assert_eq!(mixed.judged(), Ok(vec![[10, 0, 2, 9]]));
     let theirs_only = Reply::to(OURS).a("bank.test", [6, 6, 6, 6]);
-    assert_eq!(theirs_only.judged(), Err(ReplyError::NoAddress));
+    assert_eq!(theirs_only.judged(), Err(ReplyError::NoRecord));
 }
 
 #[test]
-fn an_empty_answer_section_is_no_address() {
-    assert_eq!(Reply::to(OURS).judged(), Err(ReplyError::NoAddress));
+fn an_empty_answer_section_is_no_record() {
+    assert_eq!(Reply::to(OURS).judged(), Err(ReplyError::NoRecord));
 }
 
 #[test]
@@ -283,7 +285,10 @@ fn a_chain_is_followed_in_any_order_and_only_from_our_name() {
         .a("bank.test", [6, 6, 6, 6])
         .canonical_name(OURS, "cdn.zone.test");
     let answer = Query::new(OUR_ID, OURS).unwrap().accept(&r.bytes).unwrap();
-    assert_eq!(answer.ipv4_addresses(), &[Ipv4Addr::new(10, 0, 2, 9)]);
+    assert_eq!(
+        answer.ipv4_addresses().collect::<Vec<_>>(),
+        [Ipv4Addr::new(10, 0, 2, 9)]
+    );
     assert_eq!(
         answer.canonical(),
         &Name::from_dotted("origin.zone.test").unwrap()
@@ -369,17 +374,21 @@ fn other_record_types_are_ignored() {
 }
 
 #[test]
-fn ipv4_addresses_past_the_limit_are_dropped_and_the_rest_kept() {
+fn every_matching_record_is_kept_however_many() {
     let mut r = Reply::to(OURS);
-    for i in 0..(MAXIMUM_IPV4_ADDRESSES as u8 + 2) {
+    for i in 0..40u8 {
         r = r.a(OURS, [10, 0, 2, i]);
     }
     let got = r.judged().unwrap();
-    assert_eq!(got.len(), MAXIMUM_IPV4_ADDRESSES);
-    assert_eq!(
-        got[MAXIMUM_IPV4_ADDRESSES - 1],
-        [10, 0, 2, MAXIMUM_IPV4_ADDRESSES as u8 - 1]
-    );
+    assert_eq!(got.len(), 40);
+    assert_eq!(got[39], [10, 0, 2, 39]);
+    let answer = Query::new(OUR_ID, OURS).unwrap().accept(&r.bytes).unwrap();
+    let mut records = answer.records();
+    assert_eq!(records.len(), 40);
+    records.next();
+    assert_eq!(records.len(), 39);
+    assert_eq!(records.by_ref().count(), 39);
+    assert_eq!(records.next(), None);
 }
 
 /// `RFC 2181` section 8: a `TTL` with its most significant bit set is read as zero. An answer is good
@@ -874,7 +883,7 @@ fn the_sizes_the_crate_documents_are_the_sizes_it_has() {
     use domain_name_system::Answer;
     assert_eq!(size_of::<Name>(), 256);
     assert_eq!(size_of::<Answer>(), 296);
-    assert_eq!(size_of::<Result<Answer, ReplyError>>(), 304);
+    assert_eq!(size_of::<Result<Answer, ReplyError>>(), 296);
 }
 
 // =================================================================================================
@@ -1140,4 +1149,157 @@ fn a_canonical_name_that_ends_short_of_its_data_is_refused_where_the_data_begins
             record.data_offset
         )
     );
+}
+
+// =================================================================================================
+// Questions for other record types.
+// =================================================================================================
+
+/// A successful response to a query for `record_type` about `OURS`, no records yet.
+fn reply_for(record_type: RecordType) -> Reply {
+    let mut reply = Reply::to(OURS);
+    let at = reply.bytes.len() - 4;
+    reply.bytes[at..at + 2].copy_from_slice(&u16::from(record_type).to_be_bytes());
+    reply
+}
+
+fn query_for(record_type: RecordType) -> Query {
+    Query::with_record_type(OUR_ID, Name::from_dotted(OURS).unwrap(), record_type)
+}
+
+const SIX: [u8; 16] = [0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 9];
+
+#[test]
+fn an_ipv6_address_query_follows_the_chain_and_decodes_its_records() {
+    let r = reply_for(RecordType::IPV6_ADDRESS)
+        .a(OURS, [6, 6, 6, 6])
+        .canonical_name(OURS, "origin.zone.test")
+        .record(
+            &wire("origin.zone.test"),
+            RecordType::IPV6_ADDRESS,
+            Class::INTERNET,
+            60,
+            &SIX,
+        )
+        .a("origin.zone.test", [10, 0, 2, 9]);
+    let answer = query_for(RecordType::IPV6_ADDRESS)
+        .accept(&r.bytes)
+        .unwrap();
+    assert_eq!(answer.record_type(), RecordType::IPV6_ADDRESS);
+    assert_eq!(
+        answer.canonical(),
+        &Name::from_dotted("origin.zone.test").unwrap()
+    );
+    assert_eq!(
+        answer.ipv6_addresses().collect::<Vec<_>>(),
+        [Ipv6Addr::from(SIX)]
+    );
+    assert_eq!(answer.ipv4_addresses().count(), 0);
+    let record = answer.records().next().unwrap();
+    assert_eq!(record.data, &SIX);
+    assert_eq!(record.ipv4_address(), None);
+}
+
+#[test]
+fn an_ipv6_address_record_of_the_wrong_length_refuses_the_whole_reply() {
+    for length in [0, 4, 15, 17] {
+        let r = reply_for(RecordType::IPV6_ADDRESS)
+            .record(
+                &wire(OURS),
+                RecordType::IPV6_ADDRESS,
+                Class::INTERNET,
+                60,
+                &SIX,
+            )
+            .record(
+                &wire("elsewhere.test"),
+                RecordType::IPV6_ADDRESS,
+                Class::INTERNET,
+                60,
+                &[0; 17][..length],
+            );
+        assert!(
+            matches!(
+                query_for(RecordType::IPV6_ADDRESS).accept(&r.bytes),
+                Err(ReplyError::Malformed(Error::BadRecordData { .. }))
+            ),
+            "{length} bytes"
+        );
+    }
+}
+
+#[test]
+fn an_answer_of_another_type_is_no_record() {
+    // An AAAA query answered with an A record: the echo matches, but no AAAA record is among the answers.
+    let r = reply_for(RecordType::IPV6_ADDRESS).a(OURS, [10, 0, 2, 9]);
+    assert_eq!(
+        query_for(RecordType::IPV6_ADDRESS).accept(&r.bytes),
+        Err(ReplyError::NoRecord)
+    );
+}
+
+#[test]
+fn a_reply_that_echoes_another_type_is_a_question_mismatch() {
+    let r = Reply::to(OURS).a(OURS, [10, 0, 2, 9]);
+    assert_eq!(
+        query_for(RecordType::IPV6_ADDRESS).accept(&r.bytes),
+        Err(ReplyError::QuestionMismatch)
+    );
+    let r = reply_for(RecordType::IPV6_ADDRESS).a(OURS, [10, 0, 2, 9]);
+    assert_eq!(r.judged(), Err(ReplyError::QuestionMismatch));
+}
+
+#[test]
+fn a_type_without_a_decoder_comes_back_raw() {
+    let text = RecordType::from(16);
+    let r = reply_for(text)
+        .record(&wire(OURS), text, Class::INTERNET, 60, b"\x05hello")
+        .record(&wire("bank.test"), text, Class::INTERNET, 60, b"\x04evil")
+        .record(&wire(OURS), text, Class::from(3), 60, b"\x05chaos")
+        .record(&wire(OURS), text, Class::INTERNET, 30, b"");
+    let answer = query_for(text).accept(&r.bytes).unwrap();
+    let data: Vec<&[u8]> = answer.records().map(|record| record.data).collect();
+    assert_eq!(data, [&b"\x05hello"[..], &b""[..]]);
+    assert_eq!(answer.ttl_seconds(), 30);
+    assert!(
+        answer
+            .records()
+            .all(|record| record.ipv4_address().is_none())
+    );
+}
+
+#[test]
+fn a_canonical_name_query_takes_our_own_record_and_follows_no_chain() {
+    let r = reply_for(RecordType::CANONICAL_NAME)
+        .canonical_name(OURS, "origin.zone.test")
+        .canonical_name("origin.zone.test", "further.zone.test");
+    let answer = query_for(RecordType::CANONICAL_NAME)
+        .accept(&r.bytes)
+        .unwrap();
+    assert_eq!(answer.canonical(), &Name::from_dotted(OURS).unwrap());
+    let records: Vec<_> = answer.records().collect();
+    assert_eq!(records.len(), 1);
+    assert_eq!(
+        canonical_name_target(&r.bytes, &records[0]).unwrap(),
+        Name::from_dotted("origin.zone.test").unwrap()
+    );
+}
+
+#[test]
+fn a_meta_type_query_never_passes() {
+    let any = RecordType::from(255);
+    let r = reply_for(any).a(OURS, [10, 0, 2, 9]);
+    assert_eq!(query_for(any).accept(&r.bytes), Err(ReplyError::NoRecord));
+}
+
+#[test]
+fn the_request_carries_the_type_asked_for() {
+    let mut out = [0u8; 512];
+    let n = query_for(RecordType::IPV6_ADDRESS)
+        .request(&mut out)
+        .unwrap();
+    let mut reader = Reader::new(&out[..n]).unwrap();
+    let question = reader.question().unwrap();
+    assert_eq!(question.record_type, RecordType::IPV6_ADDRESS);
+    assert_eq!(question.class, Class::INTERNET);
 }

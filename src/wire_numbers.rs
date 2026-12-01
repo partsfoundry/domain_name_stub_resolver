@@ -36,6 +36,9 @@ impl RecordType {
     #[doc(alias = "canonical name record")]
     #[doc(alias = "CNAME")]
     pub const CANONICAL_NAME: RecordType = RecordType(5);
+    /// An IPv6 address record, whose data is one IPv6 address (`RFC 3596`).
+    #[doc(alias = "AAAA")]
+    pub const IPV6_ADDRESS: RecordType = RecordType(28);
 }
 
 impl From<u16> for RecordType {
@@ -55,6 +58,7 @@ impl fmt::Debug for RecordType {
         match *self {
             RecordType::IPV4_ADDRESS => f.write_str("RecordType::IPV4_ADDRESS"),
             RecordType::CANONICAL_NAME => f.write_str("RecordType::CANONICAL_NAME"),
+            RecordType::IPV6_ADDRESS => f.write_str("RecordType::IPV6_ADDRESS"),
             RecordType(number) => write!(f, "RecordType({number})"),
         }
     }

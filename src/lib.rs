@@ -1,14 +1,16 @@
 //! **The Domain Name System (DNS) wire format a stub resolver needs** (`RFC 1035`; `RFC 7766` for the Transmission Control Protocol, TCP), as pure
-//! computation: the bytes of a query for one name's Internet Protocol version 4 (IPv4) addresses, and the checks a reply must pass
-//! before any address in it is believed. No socket, timer or policy; which program sends these
+//! computation: the bytes of a query for one name's records of one type, and the checks a reply must pass
+//! before any record in it is believed. Records come back with their data raw, and decoders read the
+//! Internet Protocol version 4 (IPv4) and version 6 (IPv6) addresses of A and AAAA records. No socket, timer or policy; which program sends these
 //! bytes, and which names a client may ask about, are the caller's policy.
 //!
 //! Every byte parsed here came from a server the client may not trust, so the parser is total (Kani
-//! proves the name decoder, the header codec and the TCP reassembly, and this crate's `fuzz/`
+//! proves the name decoder, the header codec, the TCP reassembly and the address decoders, and this crate's `fuzz/`
 //! target covers the rest), and
 //! [`Query::accept`] believes as little as it can: [`ReplyError`] lists its nine refusals, in check
-//! order. Only A records owned by the end of the canonical name chain from our name are taken, so a reply
-//! about `example.com` cannot plant an address for `bank.test`; authority and additional go unread.
+//! order. Only records of the type asked for, owned by the end of the canonical name chain from our
+//! name, are taken, so a reply about `example.com` cannot plant an address for `bank.test`; authority
+//! and additional go unread.
 //!
 //! # Examples
 //!
@@ -30,33 +32,33 @@
 //! reply.extend_from_slice(&[0xc0, 0x0c, 0, 1, 0, 1, 0, 0, 1, 0x2c, 0, 4, 10, 0, 2, 9]);
 //!
 //! let answer = query.accept(&reply)?;
-//! assert_eq!(answer.ipv4_addresses(), &[Ipv4Addr::new(10, 0, 2, 9)]);
+//! assert!(answer.ipv4_addresses().eq([Ipv4Addr::new(10, 0, 2, 9)]));
 //! # Ok(())
 //! # }
 //! ```
 
 //! # BUGS
 //!
-//! - IPv4 only: a query asks for address records alone, so it reads no address longer than four bytes.
+//! - A query for a meta type, such as `ANY` (255), never passes: [`Query::accept`] takes only
+//!   records of exactly the type asked for, and no record has a meta type.
 //! - No Extension Mechanisms for DNS (`EDNS`) version 0, so UDP (the User Datagram Protocol) replies stop at [`MAXIMUM_UDP_MESSAGE_BYTES`] and a larger answer costs a TCP
 //!   retry.
 //! - No DNS Security Extensions (DNSSEC): an on-path attacker can forge the reply, id and all. No "0x20" case randomization.
-//! - At most [`MAXIMUM_IPV4_ADDRESSES`] addresses are kept from one answer; the rest are dropped.
-//!   That bound is a floor a minor release may raise, not an exact count.
 //! - Labels hold only letters, digits, `-` and `_` ([`Name::from_dotted`]): no escape syntax.
 //!
 //! # Sizes
 //!
 //! [`Name`] is 256 bytes and `Copy`, and [`Reader::record`] returns a [`Record`] by value, so
 //! [`Query::accept`] copies a name once per record on each of its three passes over the answer
-//! section. [`Answer`] is 296 bytes and `Result<Answer, ReplyError>` is 304, so a caller on a small
-//! stack should count them beside its 514-byte buffer. These are this release's sizes, not a
+//! section, and [`Answer::records`] once per record on its own. [`Answer`] is 296 bytes, and so is
+//! `Result<Answer, ReplyError>`, so a caller on a small stack should count them beside its 514-byte
+//! buffer. These are this release's sizes, not a
 //! promise: a minor release may change them.
 
 #![no_std]
 #![forbid(unsafe_code)]
 
-use core::net::Ipv4Addr;
+use core::net::{Ipv4Addr, Ipv6Addr};
 
 #[cfg(kani)]
 mod proofs;
@@ -101,14 +103,6 @@ pub const MAXIMUM_CHAIN: usize = 8;
 /// than to the message, which matters because [`Query::accept`] reads every name in the answer
 /// section more than once.
 pub const MAXIMUM_COMPRESSION_POINTERS: usize = 127;
-
-/// How many IPv4 addresses an [`Answer`] keeps at least (see the crate's BUGS): today 8.
-///
-/// **A floor, not an exact count.** A minor release may raise it, so a caller must not treat it as
-/// exact. One that sizes its own array by it, or relies on an answer never holding more than
-/// eight addresses, takes the length of [`Answer::ipv4_addresses`] instead, or checks at compile
-/// time that its own bound is no greater than this one. A release that lowers it is a major one.
-pub const MAXIMUM_IPV4_ADDRESSES: usize = 8;
 
 /// What is wrong with some bytes, as a parser sees them.
 ///
@@ -186,8 +180,8 @@ pub enum Error {
         /// Where the first pointer past the bound sits.
         offset: usize,
     },
-    /// A record's data is the wrong shape for its type: an A record that is not four bytes, or a
-    /// canonical name whose name runs past its own record.
+    /// A record's data is the wrong shape for its type: an A record that is not four bytes, an
+    /// AAAA record that is not sixteen, or a canonical name whose name runs past its own record.
     #[non_exhaustive]
     BadRecordData {
         /// Where the record's data begins.
@@ -702,9 +696,11 @@ pub struct Question {
     pub class: Class,
 }
 
-/// A decoded resource record: its fixed fields and its raw data. Data that holds a name (a canonical name's)
-/// may be compressed against the whole message (a canonical name's is; an A record's is four plain bytes),
-/// so [`canonical_name_target`] takes the message too, and `data_offset` says where the data sits in it.
+/// A decoded resource record: its fixed fields and its raw data. [`Record::ipv4_address`] and
+/// [`Record::ipv6_address`] decode the two address types; any other type's data is the caller's to
+/// read. Data that holds a name may be compressed against the whole message (a canonical name's is;
+/// an A record's is four plain bytes), so [`canonical_name_target`] takes the message too, and
+/// `data_offset` says where the data sits in it.
 /// Equal when every field is, `data_offset` included, so two records equal in content but read
 /// from different places are not.
 ///
@@ -829,6 +825,64 @@ impl<'a> Reader<'a> {
     }
 }
 
+impl Record<'_> {
+    /// The address an A record carries: `Some` exactly when the record is class `IN`, type
+    /// [`RecordType::IPV4_ADDRESS`] and four bytes of data.
+    ///
+    /// ```
+    /// use core::net::Ipv4Addr;
+    /// use domain_name_system::{Query, RecordType};
+    ///
+    /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+    /// let query = Query::new(7, "example.test")?;
+    /// let mut reply = [0u8; 512];
+    /// let n = query.request(&mut reply)?;
+    /// let mut reply = reply[..n].to_vec();
+    /// reply[2] |= 0x80; // QR: a response
+    /// reply[7] = 1; // ANCOUNT = 1
+    /// reply.extend_from_slice(&[0xc0, 0x0c, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, 192, 0, 2, 1]);
+    ///
+    /// let answer = query.accept(&reply)?;
+    /// let record = answer.records().next().unwrap();
+    /// assert_eq!(record.record_type, RecordType::IPV4_ADDRESS);
+    /// assert_eq!(record.data, &[192, 0, 2, 1]);
+    /// assert_eq!(record.ipv4_address(), Some(Ipv4Addr::new(192, 0, 2, 1)));
+    /// assert_eq!(record.ipv6_address(), None);
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn ipv4_address(&self) -> Option<Ipv4Addr> {
+        if self.class != Class::INTERNET || self.record_type != RecordType::IPV4_ADDRESS {
+            return None;
+        }
+        <[u8; 4]>::try_from(self.data).ok().map(Ipv4Addr::from)
+    }
+
+    /// The address an AAAA record carries: `Some` exactly when the record is class `IN`, type
+    /// [`RecordType::IPV6_ADDRESS`] and sixteen bytes of data.
+    pub fn ipv6_address(&self) -> Option<Ipv6Addr> {
+        if self.class != Class::INTERNET || self.record_type != RecordType::IPV6_ADDRESS {
+            return None;
+        }
+        <[u8; 16]>::try_from(self.data).ok().map(Ipv6Addr::from)
+    }
+}
+
+/// Is the record's data the length its type fixes? Only class `IN` A and AAAA records fix one,
+/// four and sixteen bytes; any other record passes whatever its length. [`Query::accept`] refuses
+/// a reply holding a record that fails, so each decoder of [`Record`] gives `Some` for every record
+/// of its type an [`Answer`] yields.
+fn record_data_has_its_length(record: &Record<'_>) -> bool {
+    if record.class != Class::INTERNET {
+        return true;
+    }
+    match record.record_type {
+        RecordType::IPV4_ADDRESS => record.data.len() == 4,
+        RecordType::IPV6_ADDRESS => record.data.len() == 16,
+        _ => true,
+    }
+}
+
 /// A canonical name record's canonical name, decompressed against the whole message. The name must end
 /// inside the record's own data, though its pointers may reach back anywhere earlier.
 ///
@@ -852,7 +906,8 @@ pub fn canonical_name_target(message: &[u8], record: &Record<'_>) -> Result<Name
 // One query and its answer.
 // =================================================================================================
 
-/// One question in flight: a host name, and the transaction id its reply must carry.
+/// One question in flight: a name, the record type asked for, and the transaction id its reply
+/// must carry. The class is always `IN`.
 ///
 /// The id is the caller's to choose, and over UDP it should be unguessable: it is the only thing an
 /// off-path forger has to guess. This crate has no randomness of its own, deliberately, for the
@@ -861,6 +916,7 @@ pub fn canonical_name_target(message: &[u8], record: &Record<'_>) -> Result<Name
 pub struct Query {
     id: u16,
     name: Name,
+    record_type: RecordType,
 }
 
 /// Why a reply was not believed. Each variant is one check in [`Query::accept`], declared in the
@@ -894,9 +950,9 @@ pub enum ReplyError {
     /// The canonical name chain, followed only from our name, is longer than [`MAXIMUM_CHAIN`] links, or
     /// loops.
     ChainTooLong,
-    /// The name exists and has no address record of the type asked for, or the answer holds
-    /// addresses only for other names.
-    NoAddress,
+    /// The name exists and has no record of the type asked for, or the answer holds such records
+    /// only for other names.
+    NoRecord,
 }
 
 /// The check that refused the reply, as one lowercase phrase. [`ReplyError::Malformed`] names no detail
@@ -923,8 +979,8 @@ impl core::fmt::Display for ReplyError {
             ReplyError::ChainTooLong => {
                 f.write_str("the canonical name chain is too long or loops")
             }
-            ReplyError::NoAddress => {
-                f.write_str("the reply gives the name no address of the type asked for")
+            ReplyError::NoRecord => {
+                f.write_str("the reply gives the name no record of the type asked for")
             }
         }
     }
@@ -949,54 +1005,170 @@ fn believable_time_to_live(time_to_live: u32) -> u32 {
     }
 }
 
-/// The addresses a reply gave for our name, after every check passed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Answer {
-    ipv4_addresses: [Ipv4Addr; MAXIMUM_IPV4_ADDRESSES],
-    count: u8,
+/// The records a reply gave for our name, of the type asked for, after every check passed.
+///
+/// **It borrows the reply rather than copying from it.** It holds where the answer section starts,
+/// how many records it has, and the name the records belong to; [`Answer::records`] walks the
+/// section again and yields the records that match. So an answer has a fixed size, whatever the
+/// reply holds, and keeps every matching record whole: no bound on how many, nor on how long one's
+/// data is. The caller keeps the reply's bytes alive while it reads the answer.
+///
+/// `Debug` prints the type, the name, the time to live and how many records match, not the reply.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Answer<'a> {
+    message: &'a [u8],
+    answers_offset: usize,
+    answer_count: u16,
+    count: u16,
+    record_type: RecordType,
     ttl_seconds: u32,
     canonical: Name,
 }
 
-impl Answer {
-    /// The IPv4 addresses, in the order the server gave them. Never empty for an answer to a query
-    /// for IPv4 addresses, which every query this release builds is, and never longer than
-    /// [`MAXIMUM_IPV4_ADDRESSES`], which a minor release may raise.
+impl core::fmt::Debug for Answer<'_> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("Answer")
+            .field("record_type", &self.record_type)
+            .field("canonical", &self.canonical)
+            .field("ttl_seconds", &self.ttl_seconds)
+            .field("records", &self.count)
+            .finish()
+    }
+}
+
+impl<'a> Answer<'a> {
+    /// **The records**: every class-`IN` record of the type asked for, owned by
+    /// [`Answer::canonical`], in the order the server gave them. Never empty.
+    ///
+    /// Each carries its raw data in [`Record::data`], and [`Record::ipv4_address`] and
+    /// [`Record::ipv6_address`] decode the two address types. The data of an A or AAAA record was
+    /// checked for its length before the answer was returned, so those decoders give `Some` for
+    /// every record of their type here.
+    pub fn records(&self) -> Records<'a> {
+        Records {
+            reader: Reader {
+                header: Header::default(),
+                message: self.message,
+                off: self.answers_offset,
+            },
+            unread: self.answer_count,
+            left: self.count,
+            record_type: self.record_type,
+            owner: self.canonical,
+        }
+    }
+
+    /// The IPv4 addresses, in the order the server gave them: [`Answer::records`] through
+    /// [`Record::ipv4_address`]. Never empty for an answer to a query for type A, and always empty
+    /// for an answer to any other.
     ///
     /// They are the standard library's [`Ipv4Addr`], the type a socket takes, so a caller connects
     /// to one as it stands; [`Ipv4Addr::octets`] gives the four bytes back.
-    pub fn ipv4_addresses(&self) -> &[Ipv4Addr] {
-        &self.ipv4_addresses[..self.count as usize]
+    pub fn ipv4_addresses(&self) -> impl Iterator<Item = Ipv4Addr> + use<'a> {
+        self.records().filter_map(|record| record.ipv4_address())
     }
 
-    /// The smallest `TTL` along the chain: how long the whole answer may be believed, in seconds.
-    /// A record whose `TTL` has its most significant bit set counts as zero, as `RFC 2181` section 8
-    /// directs, so an answer carrying one is good for no time.
+    /// The IPv6 addresses, in the order the server gave them: [`Answer::records`] through
+    /// [`Record::ipv6_address`]. Never empty for an answer to a query for type AAAA, and always empty
+    /// for an answer to any other.
+    pub fn ipv6_addresses(&self) -> impl Iterator<Item = Ipv6Addr> + use<'a> {
+        self.records().filter_map(|record| record.ipv6_address())
+    }
+
+    /// The record type the records are: the one the query asked for.
+    pub fn record_type(&self) -> RecordType {
+        self.record_type
+    }
+
+    /// The smallest `TTL` along the chain and among the records: how long the whole answer may be
+    /// believed, in seconds. A record whose `TTL` has its most significant bit set counts as zero,
+    /// as `RFC 2181` section 8 directs, so an answer carrying one is good for no time.
     #[doc(alias = "TTL")]
     #[doc(alias = "time to live")]
     pub fn ttl_seconds(&self) -> u32 {
         self.ttl_seconds
     }
 
-    /// The name the addresses belong to: ours, or the end of the canonical name chain from it.
+    /// The name the records belong to: ours, or the end of the canonical name chain from it.
     pub fn canonical(&self) -> &Name {
         &self.canonical
     }
 }
 
+/// The records of an [`Answer`], from [`Answer::records`]. It rescans the answer section, which
+/// every check already read once, and yields the records that match; it knows how many are left.
+///
+/// `Debug` prints the type, the name and how many records are left, not the reply.
+#[derive(Clone)]
+pub struct Records<'a> {
+    reader: Reader<'a>,
+    unread: u16,
+    left: u16,
+    record_type: RecordType,
+    owner: Name,
+}
+
+impl core::fmt::Debug for Records<'_> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("Records")
+            .field("record_type", &self.record_type)
+            .field("owner", &self.owner)
+            .field("left", &self.left)
+            .finish()
+    }
+}
+
+impl<'a> Iterator for Records<'a> {
+    type Item = Record<'a>;
+
+    fn next(&mut self) -> Option<Record<'a>> {
+        while self.left > 0 && self.unread > 0 {
+            self.unread -= 1;
+            // `Query::accept` read every record of this section before it returned the answer, so
+            // the rescan cannot fail; a failure would end the walk rather than panic.
+            let Ok(record) = self.reader.record() else {
+                break;
+            };
+            if is_answer_record(&record, self.record_type, &self.owner) {
+                self.left -= 1;
+                return Some(record);
+            }
+        }
+        self.left = 0;
+        None
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        (self.left as usize, Some(self.left as usize))
+    }
+}
+
+impl ExactSizeIterator for Records<'_> {}
+
+impl core::iter::FusedIterator for Records<'_> {}
+
+/// Is `record` one an answer about `owner` and `record_type` yields? Class `IN`, the type asked for,
+/// owned by the end of the chain. [`Query::accept`] counts with it and [`Records`] yields with it, so
+/// the two cannot disagree.
+fn is_answer_record(record: &Record<'_>, record_type: RecordType, owner: &Name) -> bool {
+    record.class == Class::INTERNET && record.record_type == record_type && record.name == *owner
+}
+
 impl Query {
-    /// A query for `host`'s IPv4 addresses under transaction id `id`. Fails only when `host` is not
-    /// a host name [`Name::from_dotted`] accepts.
+    /// A query for `host`'s IPv4 addresses (type A) under transaction id `id`. Fails only when
+    /// `host` is not a host name [`Name::from_dotted`] accepts. [`Query::with_record_type`] asks for
+    /// any other type.
     ///
     /// # Examples
     ///
     /// ```
-    /// use domain_name_system::{Error, Name, Query};
+    /// use domain_name_system::{Error, Name, Query, RecordType};
     ///
     /// # fn main() -> Result<(), Error> {
     /// let query = Query::new(0x4e1f, "packages.example.test")?;
     /// assert_eq!(query.id(), 0x4e1f);
     /// assert_eq!(query.name(), &Name::from_dotted("packages.example.test")?);
+    /// assert_eq!(query.record_type(), RecordType::IPV4_ADDRESS);
     ///
     /// assert!(matches!(
     ///     Query::new(1, "two words.test"),
@@ -1010,17 +1182,47 @@ impl Query {
     ///
     /// Any error of [`Name::from_dotted`], at its offset in `host`.
     pub fn new(id: u16, host: &str) -> Result<Query> {
-        Ok(Query {
-            id,
-            name: Name::from_dotted(host)?,
-        })
+        Ok(Query::for_name(id, Name::from_dotted(host)?))
     }
 
-    /// A query for a name already in wire form. The resolver parses a client's text once, checks it
-    /// against the client's grant, and asks about exactly the name it checked, rather than parsing
-    /// the text a second time and trusting the two parses to agree.
+    /// A query for the IPv4 addresses (type A) of a name already in wire form. The resolver parses
+    /// a client's text once, checks it against the client's grant, and asks about exactly the name
+    /// it checked, rather than parsing the text a second time and trusting the two parses to agree.
     pub fn for_name(id: u16, name: Name) -> Query {
-        Query { id, name }
+        Query::with_record_type(id, name, RecordType::IPV4_ADDRESS)
+    }
+
+    /// A query for `name`'s records of `record_type`, in class `IN`. [`Query::accept`] checks a
+    /// reply the same way whatever the type, and returns the records of exactly that type.
+    ///
+    /// A query for [`RecordType::CANONICAL_NAME`] gets our name's own canonical name record, with no
+    /// chain followed. A meta type such as `ANY` (255) names no record type, so no reply to it
+    /// passes (see the crate's BUGS).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use domain_name_system::{Name, Query, RecordType};
+    ///
+    /// # fn main() -> Result<(), domain_name_system::Error> {
+    /// let name = Name::from_dotted("packages.example.test")?;
+    /// let query = Query::with_record_type(0x4e1f, name, RecordType::IPV6_ADDRESS);
+    /// let mut datagram = [0u8; 512];
+    /// let n = query.request(&mut datagram)?;
+    /// assert_eq!(datagram[n - 4..n], [0, 28, 0, 1]); // type AAAA, class IN
+    ///
+    /// // Mail exchanges (type 15), which this crate has no name or decoder for: their data comes raw.
+    /// let mail = Query::with_record_type(0x4e20, name, RecordType::from(15));
+    /// assert_eq!(u16::from(mail.record_type()), 15);
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn with_record_type(id: u16, name: Name, record_type: RecordType) -> Query {
+        Query {
+            id,
+            name,
+            record_type,
+        }
     }
 
     /// The transaction id.
@@ -1033,10 +1235,14 @@ impl Query {
         &self.name
     }
 
-    /// Write the query message (header with RD set, one question for the query's name and record
-    /// type, class `IN`) into `out`, and return its length. The record type is A for every query
-    /// this release builds. At most [`HEADER_BYTES`] + [`MAXIMUM_NAME_BYTES`] + 4 = 271 bytes, so it
-    /// always fits a UDP datagram.
+    /// The record type asked for.
+    pub fn record_type(&self) -> RecordType {
+        self.record_type
+    }
+
+    /// Write the query message (header with RD set, one question: the name, the record type asked
+    /// for, class `IN`) into `out`, and return its length. At most [`HEADER_BYTES`] +
+    /// [`MAXIMUM_NAME_BYTES`] + 4 = 271 bytes, so it always fits a UDP datagram.
     ///
     /// # Examples
     ///
@@ -1074,7 +1280,7 @@ impl Query {
         .write(out)?;
         let (q, tail) = out[HEADER_BYTES..].split_at_mut(name.len());
         q.copy_from_slice(name);
-        tail[..2].copy_from_slice(&u16::from(RecordType::IPV4_ADDRESS).to_be_bytes());
+        tail[..2].copy_from_slice(&u16::from(self.record_type).to_be_bytes());
         tail[2..].copy_from_slice(&u16::from(Class::INTERNET).to_be_bytes());
         Ok(len)
     }
@@ -1112,8 +1318,15 @@ impl Query {
         Ok(n + 2)
     }
 
-    /// **Judge a reply**, and return the addresses it gives for our name only if every check
-    /// [`ReplyError`] lists passes. Total on any input: a reply cannot panic this, and that is fuzzed.
+    /// **Judge a reply**, and return the records of the type asked for that it gives for our name,
+    /// only if every check [`ReplyError`] lists passes. Total on any input: a reply cannot panic
+    /// this, and that is fuzzed.
+    ///
+    /// The checks are the same for every type: the transaction id, the response flag and opcode,
+    /// the truncation flag, the question echoed with the type asked for and class `IN`, the
+    /// response code, then the canonical name chain from our name, and only records owned by its
+    /// end. Every record in the answer section is read before any is believed, and an A or AAAA
+    /// record of class `IN` whose data is not four or sixteen bytes refuses the whole reply.
     ///
     /// # Examples
     ///
@@ -1139,7 +1352,8 @@ impl Query {
     /// reply.extend_from_slice(&[0, 4, 10, 0, 2, 9]); // RDLENGTH 4, then the address
     ///
     /// let answer = query.accept(&reply)?;
-    /// assert_eq!(answer.ipv4_addresses(), &[Ipv4Addr::new(10, 0, 2, 9)]);
+    /// assert!(answer.ipv4_addresses().eq([Ipv4Addr::new(10, 0, 2, 9)]));
+    /// assert_eq!(answer.records().len(), 1);
     /// assert_eq!(answer.ttl_seconds(), 300);
     ///
     /// // The same bytes under somebody else's transaction id are not an answer to us.
@@ -1152,7 +1366,7 @@ impl Query {
     /// # Errors
     ///
     /// Any [`ReplyError`]: the first check, in the order its variants are declared, that refuses.
-    pub fn accept(&self, reply: &[u8]) -> core::result::Result<Answer, ReplyError> {
+    pub fn accept<'a>(&self, reply: &'a [u8]) -> core::result::Result<Answer<'a>, ReplyError> {
         let mut reader = Reader::new(reply).map_err(ReplyError::Malformed)?;
         let h = reader.header;
         if !h.flags.contains(HeaderFlags::RESPONSE)
@@ -1176,7 +1390,7 @@ impl Query {
         }
         let question = reader.question().map_err(ReplyError::Malformed)?;
         if question.name != self.name
-            || question.record_type != RecordType::IPV4_ADDRESS
+            || question.record_type != self.record_type
             || question.class != Class::INTERNET
         {
             return Err(ReplyError::QuestionMismatch);
@@ -1191,77 +1405,63 @@ impl Query {
         let mut scan = answers.clone();
         for _ in 0..h.answer_count {
             let record = scan.record().map_err(ReplyError::Malformed)?;
-            if record.class != Class::INTERNET {
-                continue;
+            if !record_data_has_its_length(&record) {
+                return Err(ReplyError::Malformed(Error::BadRecordData {
+                    offset: record.data_offset,
+                }));
             }
-            match record.record_type {
-                RecordType::IPV4_ADDRESS if record.data.len() != 4 => {
-                    return Err(ReplyError::Malformed(Error::BadRecordData {
-                        offset: record.data_offset,
-                    }));
-                }
-                RecordType::CANONICAL_NAME => {
-                    canonical_name_target(reply, &record).map_err(ReplyError::Malformed)?;
-                }
-                _ => {}
+            if record.class == Class::INTERNET && record.record_type == RecordType::CANONICAL_NAME {
+                canonical_name_target(reply, &record).map_err(ReplyError::Malformed)?;
             }
         }
 
-        // Follow the chain from our name. Every record was read above, so these rescans cannot fail.
+        // Follow the chain from our name, unless the question is for the canonical name record
+        // itself. Every record was read above, so these rescans cannot fail.
         let mut owner = self.name;
         let mut ttl_seconds = u32::MAX;
-        // A bounded loop rather than a counter beside an endless one: `links` is how many links
-        // were followed before this pass, and no pass after the last can start, so a reply that
-        // chains in a circle ends here however the count is kept.
-        'chain: for links in 0..=MAXIMUM_CHAIN {
-            let mut scan = answers.clone();
-            for _ in 0..h.answer_count {
-                let Ok(record) = scan.record() else { break };
-                if record.class == Class::INTERNET
-                    && record.record_type == RecordType::CANONICAL_NAME
-                    && record.name == owner
-                {
-                    if links == MAXIMUM_CHAIN {
-                        return Err(ReplyError::ChainTooLong);
+        if self.record_type != RecordType::CANONICAL_NAME {
+            // A bounded loop rather than a counter beside an endless one: `links` is how many
+            // links were followed before this pass, and no pass after the last can start, so a
+            // reply that chains in a circle ends here however the count is kept.
+            'chain: for links in 0..=MAXIMUM_CHAIN {
+                let mut scan = answers.clone();
+                for _ in 0..h.answer_count {
+                    let Ok(record) = scan.record() else { break };
+                    if is_answer_record(&record, RecordType::CANONICAL_NAME, &owner) {
+                        if links == MAXIMUM_CHAIN {
+                            return Err(ReplyError::ChainTooLong);
+                        }
+                        ttl_seconds = ttl_seconds.min(believable_time_to_live(record.ttl_seconds));
+                        owner =
+                            canonical_name_target(reply, &record).map_err(ReplyError::Malformed)?;
+                        continue 'chain;
                     }
-                    ttl_seconds = ttl_seconds.min(believable_time_to_live(record.ttl_seconds));
-                    owner = canonical_name_target(reply, &record).map_err(ReplyError::Malformed)?;
-                    continue 'chain;
                 }
+                break;
             }
-            break;
         }
 
-        let mut answer = Answer {
-            ipv4_addresses: [Ipv4Addr::UNSPECIFIED; MAXIMUM_IPV4_ADDRESSES],
-            count: 0,
-            ttl_seconds,
-            canonical: owner,
-        };
-        let mut scan = answers;
+        let mut count = 0u16;
+        let mut scan = answers.clone();
         for _ in 0..h.answer_count {
             let Ok(record) = scan.record() else { break };
-            if record.class != Class::INTERNET
-                || record.record_type != RecordType::IPV4_ADDRESS
-                || record.name != owner
-            {
-                continue;
-            }
-            answer.ttl_seconds = answer
-                .ttl_seconds
-                .min(believable_time_to_live(record.ttl_seconds));
-            if let (Some(slot), Ok(ipv4_address)) = (
-                answer.ipv4_addresses.get_mut(answer.count as usize),
-                <[u8; 4]>::try_from(record.data),
-            ) {
-                *slot = Ipv4Addr::from(ipv4_address);
-                answer.count += 1;
+            if is_answer_record(&record, self.record_type, &owner) {
+                ttl_seconds = ttl_seconds.min(believable_time_to_live(record.ttl_seconds));
+                count += 1;
             }
         }
-        if answer.count == 0 {
-            return Err(ReplyError::NoAddress);
+        if count == 0 {
+            return Err(ReplyError::NoRecord);
         }
-        Ok(answer)
+        Ok(Answer {
+            message: reply,
+            answers_offset: answers.off,
+            answer_count: h.answer_count,
+            count,
+            record_type: self.record_type,
+            ttl_seconds,
+            canonical: owner,
+        })
     }
 }
 

@@ -7,6 +7,7 @@ use domain_name_system::{Class, HeaderFlags, RecordType, ResponseCode};
 fn each_named_constant_carries_its_number_on_the_wire() {
     assert_eq!(u16::from(RecordType::IPV4_ADDRESS), 1);
     assert_eq!(u16::from(RecordType::CANONICAL_NAME), 5);
+    assert_eq!(u16::from(RecordType::IPV6_ADDRESS), 28);
     assert_eq!(u16::from(Class::INTERNET), 1);
     assert_eq!(u8::from(ResponseCode::NO_ERROR), 0);
     assert_eq!(u8::from(ResponseCode::NAME_ERROR), 3);

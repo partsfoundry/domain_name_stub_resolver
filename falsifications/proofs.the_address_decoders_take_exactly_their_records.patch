@@ -1,0 +1,20 @@
+Falsifies `domain_name_system::proofs::the_address_decoders_take_exactly_their_records`.
+
+The defect: `Record::ipv6_address` no longer checks the class, so an AAAA record of class `CH` or
+any other reads as an Internet address.
+
+Expected to fail: `assert!(internet && type_number == 28 && length == 16)`, on a sixteen-byte AAAA
+record of any class but `IN`.
+
+diff --git a/src/lib.rs b/src/lib.rs
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -861,7 +861,7 @@
+     /// The address an AAAA record carries: `Some` exactly when the record is class `IN`, type
+     /// [`RecordType::IPV6_ADDRESS`] and sixteen bytes of data.
+     pub fn ipv6_address(&self) -> Option<Ipv6Addr> {
+-        if self.class != Class::INTERNET || self.record_type != RecordType::IPV6_ADDRESS {
++        if self.record_type != RecordType::IPV6_ADDRESS {
+             return None;
+         }
+         <[u8; 16]>::try_from(self.data).ok().map(Ipv6Addr::from)
