@@ -3,6 +3,32 @@
 Dates are UTC. One section per release, what changed and why, so a reader of the diff has the
 sentence beside it.
 
+## 0.1.0-pre.3
+
+- Breaking: a query may ask for any record type, and `Query::accept` returns the verified records of
+  that type. `Query::with_record_type` (provisional) builds one for any `RecordType`, and
+  `Query::record_type` (provisional) reads it back; `Query::new` and `Query::for_name` still ask for
+  type A. The reply passes the same checks whatever the type: the question echo must carry the type
+  asked for, and `accept` takes only class-`IN` records of exactly that type, owned by the end of the
+  canonical name chain from our name. A query for the canonical name type itself follows no chain.
+- Breaking: `Answer` borrows the reply, as `Answer<'a>`, rather than copying addresses out of it.
+  `Answer::records` (provisional) walks the answer section again and yields every matching record
+  whole through `Records` (provisional), an exact-size iterator. An answer then has a fixed size
+  and no bound on how many records it holds or how long their data is, where a copy would need a
+  cap on both. `Answer::record_type` (provisional) names the type.
+- Breaking: `MAXIMUM_IPV4_ADDRESSES` is gone, since `accept` drops no record. `Answer::ipv4_addresses`
+  returns an iterator rather than a slice, beside the new `Answer::ipv6_addresses` (provisional).
+- `Record::ipv4_address` and `Record::ipv6_address` (both provisional) decode an A or AAAA record;
+  each is `Some` exactly for a class-`IN` record of its type and length. A fifth Kani harness
+  proves it. A minor release can add later decoders. `Query::accept` refuses a reply whose
+  answer section holds a class-`IN` AAAA record of other than sixteen bytes, as it did an A record
+  of other than four.
+- `RecordType::IPV6_ADDRESS` (provisional) names type 28, AAAA, and `Debug` prints it by name.
+- Breaking: `ReplyError::NoIpv4Address` becomes `ReplyError::NoRecord` (provisional): the reply
+  gives the name no record of the type asked for.
+- `Answer` shrinks from 296 bytes to 288, and `Result<Answer, ReplyError>` from 304 to 288. These are this
+  release's sizes, not a promise.
+
 ## 0.1.0-pre.2
 
 - Breaking: the error types follow decision 0329. Each `Error` refusal that has a position carries

@@ -1,4 +1,4 @@
-Falsifies `domain_name_system::proofs::the_name_decoder_is_total_and_in_bounds`.
+Falsifies `domain_name_stub_resolver::proofs::the_name_decoder_is_total_and_in_bounds`.
 
 The defect: the decoder no longer requires a compression pointer to point strictly backwards, so
 a pointer to itself, or two pointers to each other, send it round forever on a reply any name

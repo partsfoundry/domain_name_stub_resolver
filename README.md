@@ -1,18 +1,19 @@
-# domain_name_system
+# domain_name_stub_resolver
 
 [![check](https://github.com/partsfoundry/domain_name_system/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/partsfoundry/domain_name_system/actions/workflows/ci.yml?query=branch%3Amain)
 [![proofs](https://github.com/partsfoundry/domain_name_system/actions/workflows/proofs.yml/badge.svg?branch=main)](https://github.com/partsfoundry/domain_name_system/actions/workflows/proofs.yml?query=branch%3Amain)
 [![license](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](https://github.com/partsfoundry/domain_name_system#license)
 [![minimum Rust version](https://img.shields.io/badge/rust-1.88%2B-blue.svg)](https://github.com/partsfoundry/domain_name_system/blob/main/Cargo.toml)
 
-The Domain Name System (DNS) wire format a stub resolver needs, as pure computation. `RFC 1035` defines it, and `RFC 7766` defines its use over the Transmission Control Protocol (TCP).
-It writes the bytes of a query for one name's Internet Protocol version 4 (IPv4) addresses. It also runs the checks a reply must
-pass before the caller believes any address in it. `no_std`, no dependencies, no `unsafe`. There is no socket, no timer and no
-policy. Which program sends these bytes, and which names a client may ask about, are the caller's
-business.
+The logic of a Domain Name System (DNS) stub resolver (`RFC 1123` section 6.1.3.1), without sockets: build a question for any
+record type, check the reply against it, and get back the verified records. `RFC 1035` defines the wire format, and `RFC 7766`
+defines its use over the Transmission Control Protocol (TCP). Each record's data comes raw, and two decoders read the Internet
+Protocol version 4 (IPv4) and version 6 (IPv6) addresses of A and AAAA records. `no_std`, no dependencies, no `unsafe`. There
+is no socket, no timer and no policy. Which program sends these bytes, and which names a client may ask about, are the
+caller's business.
 
 Every byte parsed here came from a server the caller may not trust, so the parser is total on any
-input. `Query::accept` believes as little as it can. It takes only the A records owned by the end of
+input. `Query::accept` believes as little as it can. It takes only the records of the type asked for, owned by the end of
 the canonical name (CNAME) chain that starts at the name asked for, so a reply about `example.com` cannot plant an
 address for another name. It reads nothing from the authority and additional sections. `ReplyError`
 lists its nine refusals in the order the checks run.
@@ -24,7 +25,7 @@ lists its nine refusals in the order the checks run.
 ```rust
 use core::net::Ipv4Addr;
 
-use domain_name_system::{Query, ReplyError};
+use domain_name_stub_resolver::{Query, ReplyError};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let query = Query::new(0x4e1f, "packages.example.test")?;
@@ -43,7 +44,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     reply.extend_from_slice(&[0, 4, 10, 0, 2, 9]); // RDLENGTH 4, then the address
 
     let answer = query.accept(&reply)?;
-    assert_eq!(answer.ipv4_addresses(), &[Ipv4Addr::new(10, 0, 2, 9)]);
+    assert!(answer.ipv4_addresses().eq([Ipv4Addr::new(10, 0, 2, 9)]));
     assert_eq!(answer.ttl_seconds(), 300);
 
     // The same bytes under somebody else's transaction id are not an answer to us.
@@ -53,6 +54,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
+`Query::new` asks for type A. `Query::with_record_type` asks for any other type, such as
+`RecordType::IPV6_ADDRESS` (AAAA), and `Query::accept` checks its reply the same way. The answer
+borrows the reply rather than copying from it: `Answer::records` walks the reply's answer section
+again and yields every matching record whole, so an answer has a fixed size and no bound on how many
+records it holds. `Record::data` is a record's raw data, `Record::ipv4_address` and
+`Record::ipv6_address` decode the two address types, and `Answer::ipv4_addresses` and
+`Answer::ipv6_addresses` run them over every record.
+
 Over TCP, `Query::request_tcp` writes the two-byte length prefix and `TcpReply` collects a reply from
 however many reads it arrives in. Size its buffer for the largest reply you accept, up to
 `MAXIMUM_TCP_MESSAGE_BYTES` plus 2. A buffer no larger than `MAXIMUM_UDP_MESSAGE_BYTES` (the User Datagram Protocol (UDP) limit) cannot hold
@@ -60,17 +69,20 @@ the reply that a truncated UDP reply asks for.
 
 ## What is proven
 
-Four Kani harnesses in `src/proofs.rs` prove four things:
+Five Kani harnesses in `src/proofs.rs` prove five things:
 
 - `the_name_decoder_is_total_and_in_bounds`: on any bytes and any start offset, the name decoder
   stays inside the message and terminates.
 - `the_header_round_trips_on_every_value`: a header written and parsed again is the header.
 - `tcp_reassembly_is_total_and_honest`: `TcpReply` is total on any split of its input and refuses a
   reply longer than it announced.
+- `the_typed_decoders_take_exactly_their_records`: `Record::ipv4_address` and
+  `Record::ipv6_address` give `Some` for exactly the class-`IN` records of their type and length, and
+  agree with the length check `Query::accept` runs.
 - `the_dotted_parse_accepts_exactly_names`: `Name::from_dotted_bytes` never panics and accepts exactly
   the texts that are names.
 
-Run them with `cargo kani`. The four take about five minutes together on a laptop, nearly all of it in the dotted parse; one harness takes
+Run them with `cargo kani`. The five take about five minutes together on a laptop, nearly all of it in the dotted parse; one harness takes
 a few seconds. Each harness has a
 falsification patch in `falsifications/` that applies a defect the harness is there to catch. Apply
 one and the harness must fail:
@@ -101,20 +113,19 @@ that feeds `Query::accept` arbitrary bytes.
 ## Sizes
 
 `Name` is 256 bytes and `Copy`, and `Reader::record` returns a `Record` by value. So `Query::accept` copies
-a name once per record on each of its three passes over the answer section. `Answer` is 296
-bytes and `Result<Answer, ReplyError>` is 304. A caller on a small stack should count them beside its
-514-byte buffer.
+a name once per record on each of its three passes over the answer section, and `Answer::records`
+once per record on its own. `Answer` is 288
+bytes, and so is `Result<Answer, ReplyError>`. A caller on a small stack should count them beside its
+514-byte buffer. These are this release's sizes, not a promise: a minor release may change them.
 
 ## BUGS
 
-- IPv4 only: a query asks for address records alone, so it reads no address longer than four bytes.
+- A query for a meta type, such as `ANY` (255), never passes: `Query::accept` takes only records of
+  exactly the type asked for, and no record has a meta type.
 - No Extension Mechanisms for DNS (`EDNS`) version 0, so UDP replies stop at `MAXIMUM_UDP_MESSAGE_BYTES` and a larger answer costs a TCP
   retry.
 - No DNS Security Extensions (DNSSEC): an on-path attacker can forge the reply, transaction id and all. No "0x20" case
   randomization.
-- `Query::accept` keeps at most `MAXIMUM_IPV4_ADDRESSES` addresses from one answer and drops the rest.
-  The bound is 8 today and a floor, not an exact count: a minor release may raise it, so size
-  nothing by it exactly.
 - Labels hold only letters, digits, `-` and `_` (`Name::from_dotted`): no escape syntax.
 
 ## Minimum Rust version

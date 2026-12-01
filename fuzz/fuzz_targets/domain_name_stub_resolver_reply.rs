@@ -1,46 +1,32 @@
 //! Fuzz a stub resolver's reply checks with arbitrary bytes as the reply.
 //!
-//! A forged reply that panics the crate takes name resolution down, and one that slips an address
+//! A forged reply that panics the crate takes name resolution down, and one that slips a record
 //! past `Query::accept` sends a client to the wrong host. Kani proves the name decoder, the header
-//! codec and the TCP reassembly on small inputs; `accept` is too large for the solver. The input is
-//! the raw reply, so the captures in `tests/fixtures` seed it unmodified, and the query is built
-//! from the reply's own id and question so a mutation reaches the answer section.
+//! codec, the TCP reassembly and the address decoders on small inputs; `accept` is too large for
+//! the solver. The input is the raw reply, so the captures in `tests/fixtures` seed it unmodified,
+//! and the query is built from the reply's own id, name and record type so a mutation reaches the
+//! answer section whatever type it asks for.
 
 //! # What is asserted, beyond "it returned"
 //!
-//! 1. **An accepted address is really there.** Each address `accept` returns is a class-`IN` A
-//!    record's data in the answer section, owned by the canonical name `accept` reports, which is
-//!    ours or reached from ours by a canonical name there; a second, independent walk checks it. Falsified on
-//!    2026-10-04: with `accept`'s owner check deleted, it fired within two minutes of the captures.
+//! 1. **An accepted record is really there.** Each record `accept` returns is a class-`IN` record
+//!    of the type asked for in the answer section, at the same place and with the same data, owned
+//!    by the canonical name `accept` reports, which is ours or reached from ours by a canonical name
+//!    there (never followed for a question about the canonical name record itself); a second,
+//!    independent walk checks it. The answer is never empty, says truly how many records it holds,
+//!    and each A or AAAA record in it decodes. Falsified on 2026-10-04: with `accept`'s owner check
+//!    deleted, it fired within two minutes of the captures.
 //! 2. **TCP framing does not change the bytes.** Framed and fed in pieces of one, three and all
 //!    bytes, the reply comes back whole, and a buffer one byte too small refuses it.
 //! 3. **The name decoder is total at every offset**, with its resume offset inside the message.
 
 #![no_main]
 
-use domain_name_system::{
-    Class, Header, MAXIMUM_IPV4_ADDRESSES, Name, Query, Reader, Record, RecordType, TcpReply,
-    canonical_name_target, decode_name,
+use domain_name_stub_resolver::{
+    Class, Header, Name, Query, Reader, Record, RecordType, TcpReply, canonical_name_target,
+    decode_name,
 };
 use libfuzzer_sys::fuzz_target;
-
-/// The dotted text of a decoded name, if every label is one `Name::from_dotted` accepts.
-fn dotted(name: &Name) -> Option<String> {
-    let mut out = String::new();
-    let mut rest = name.as_bytes();
-    while let Some((&n, tail)) = rest.split_first() {
-        if n == 0 {
-            break;
-        }
-        let label = tail.get(..n as usize)?;
-        if !out.is_empty() {
-            out.push('.');
-        }
-        out.push_str(core::str::from_utf8(label).ok()?);
-        rest = &tail[n as usize..];
-    }
-    Some(out)
-}
 
 /// Every class-`IN` record of `record_type` in the answer section.
 fn answers(reply: &[u8], record_type: RecordType) -> Vec<Record<'_>> {
@@ -78,27 +64,47 @@ fuzz_target!(|reply: &[u8]| {
     let asked = Reader::new(reply)
         .and_then(|mut r| r.question())
         .ok()
-        .and_then(|q| dotted(&q.name))
-        .and_then(|text| Query::new(id, &text).ok())
+        .map(|q| Query::with_record_type(id, q.name, q.record_type))
         .unwrap_or_else(|| Query::new(id, "packages.zone.test").unwrap());
 
     if let Ok(answer) = asked.accept(reply) {
         // Property 1.
-        assert!(
-            !answer.ipv4_addresses().is_empty()
-                && answer.ipv4_addresses().len() <= MAXIMUM_IPV4_ADDRESSES
-        );
+        let record_type = asked.record_type();
+        assert_eq!(answer.record_type(), record_type);
         let canonical = *answer.canonical();
-        let a_records = answers(reply, RecordType::IPV4_ADDRESS);
-        for address in answer.ipv4_addresses() {
+        let present = answers(reply, record_type);
+        let records = answer.records();
+        let count = records.len();
+        assert!(count > 0, "an empty answer");
+        let mut yielded = 0;
+        for record in records {
+            yielded += 1;
             assert!(
-                a_records
-                    .iter()
-                    .any(|r| r.name == canonical && r.data[..] == address.octets()[..]),
-                "an address that no A record for the canonical name carries"
+                present.iter().any(|r| r.name == canonical
+                    && r.data_offset == record.data_offset
+                    && r.data == record.data),
+                "a record that the answer section does not hold for the canonical name"
             );
+            if record_type == RecordType::IPV4_ADDRESS {
+                assert!(
+                    record.ipv4_address().is_some(),
+                    "an A record that does not decode"
+                );
+            }
+            if record_type == RecordType::IPV6_ADDRESS {
+                assert!(
+                    record.ipv6_address().is_some(),
+                    "an AAAA record that does not decode"
+                );
+            }
         }
-        if canonical != *asked.name() {
+        assert_eq!(yielded, count, "the answer miscounted its records");
+        if record_type == RecordType::CANONICAL_NAME {
+            assert!(
+                canonical == *asked.name(),
+                "a chain followed for a canonical name question"
+            );
+        } else if canonical != *asked.name() {
             let reached = answers(reply, RecordType::CANONICAL_NAME)
                 .iter()
                 .any(|r| r.name == *asked.name() && canonical_name_target(reply, r).is_ok());

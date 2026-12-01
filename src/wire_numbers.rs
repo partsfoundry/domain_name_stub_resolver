@@ -11,10 +11,11 @@ use core::ops::{
 /// associated constants name the types this crate reads; any other value converts in and out
 /// unchanged.
 ///
-/// `Debug` prints a named type by its constant and any other by its number.
+/// `Debug` prints a named type by its constant and any other by its number. A minor release may
+/// name more types, and `Debug` then prints those by their new constants.
 ///
 /// ```
-/// use domain_name_system::RecordType;
+/// use domain_name_stub_resolver::RecordType;
 ///
 /// assert_eq!(RecordType::from(1), RecordType::IPV4_ADDRESS);
 /// assert_eq!(u16::from(RecordType::from(16)), 16); // a text record, unnamed here, kept as it came
@@ -35,6 +36,9 @@ impl RecordType {
     #[doc(alias = "canonical name record")]
     #[doc(alias = "CNAME")]
     pub const CANONICAL_NAME: RecordType = RecordType(5);
+    /// An IPv6 address record, whose data is one IPv6 address (`RFC 3596`).
+    #[doc(alias = "AAAA")]
+    pub const IPV6_ADDRESS: RecordType = RecordType(28);
 }
 
 impl From<u16> for RecordType {
@@ -54,6 +58,7 @@ impl fmt::Debug for RecordType {
         match *self {
             RecordType::IPV4_ADDRESS => f.write_str("RecordType::IPV4_ADDRESS"),
             RecordType::CANONICAL_NAME => f.write_str("RecordType::CANONICAL_NAME"),
+            RecordType::IPV6_ADDRESS => f.write_str("RecordType::IPV6_ADDRESS"),
             RecordType(number) => write!(f, "RecordType({number})"),
         }
     }
@@ -65,7 +70,7 @@ impl fmt::Debug for RecordType {
 /// `Debug` prints a named class by its constant and any other by its number.
 ///
 /// ```
-/// use domain_name_system::Class;
+/// use domain_name_stub_resolver::Class;
 ///
 /// assert_eq!(Class::from(1), Class::INTERNET);
 /// assert_eq!(u16::from(Class::from(3)), 3); // the Chaos class, unnamed here, kept as it came
@@ -112,7 +117,7 @@ impl fmt::Debug for Class {
 /// `Debug` prints a named code by its constant and any other by its number.
 ///
 /// ```
-/// use domain_name_system::ResponseCode;
+/// use domain_name_stub_resolver::ResponseCode;
 ///
 /// assert_eq!(ResponseCode::from(3), ResponseCode::NAME_ERROR);
 /// assert_eq!(u8::from(ResponseCode::from(2)), 2); // a server failure, unnamed here
@@ -168,7 +173,7 @@ impl fmt::Debug for ResponseCode {
 /// hexadecimal number.
 ///
 /// ```
-/// use domain_name_system::HeaderFlags;
+/// use domain_name_stub_resolver::HeaderFlags;
 ///
 /// let mut flags = HeaderFlags::RESPONSE | HeaderFlags::RECURSION_DESIRED;
 /// assert!(flags.contains(HeaderFlags::RESPONSE));

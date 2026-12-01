@@ -1,12 +1,13 @@
 //! The wire-number newtypes: their named constants, their conversions to and from the number, their
 //! `Debug` output, and every operator and method on `HeaderFlags`.
 
-use domain_name_system::{Class, HeaderFlags, RecordType, ResponseCode};
+use domain_name_stub_resolver::{Class, HeaderFlags, RecordType, ResponseCode};
 
 #[test]
 fn each_named_constant_carries_its_number_on_the_wire() {
     assert_eq!(u16::from(RecordType::IPV4_ADDRESS), 1);
     assert_eq!(u16::from(RecordType::CANONICAL_NAME), 5);
+    assert_eq!(u16::from(RecordType::IPV6_ADDRESS), 28);
     assert_eq!(u16::from(Class::INTERNET), 1);
     assert_eq!(u8::from(ResponseCode::NO_ERROR), 0);
     assert_eq!(u8::from(ResponseCode::NAME_ERROR), 3);
@@ -45,7 +46,7 @@ fn debug_prints_the_known_name_or_the_number() {
         format!("{:?}", RecordType::CANONICAL_NAME),
         "RecordType::CANONICAL_NAME"
     );
-    assert_eq!(format!("{:?}", RecordType::from(28)), "RecordType(28)");
+    assert_eq!(format!("{:?}", RecordType::from(16)), "RecordType(16)");
     assert_eq!(format!("{:?}", Class::INTERNET), "Class::INTERNET");
     assert_eq!(format!("{:?}", Class::from(3)), "Class(3)");
     assert_eq!(

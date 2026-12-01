@@ -1,4 +1,4 @@
-Falsifies `domain_name_system::proofs::tcp_reassembly_is_total_and_honest`.
+Falsifies `domain_name_stub_resolver::proofs::tcp_reassembly_is_total_and_honest`.
 
 The defect: `TcpReply::feed` no longer refuses, inside its copy loop, a reply that announces more
 than its buffer holds. The check after the loop still reports the first such piece as

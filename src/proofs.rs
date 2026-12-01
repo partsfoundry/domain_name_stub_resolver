@@ -180,3 +180,61 @@ fn the_dotted_parse_accepts_exactly_names() {
         Err(_) => assert!(!is_name, "a name was refused"),
     }
 }
+
+/// One byte past the longest data a decoder takes, so every length a decoder must refuse on
+/// either side of its own is reachable.
+const DATA: usize = 17;
+
+/// Falsification: replayable `falsifications/proofs.the_typed_decoders_take_exactly_their_records.patch`
+/// **Each address decoder answers `Some` for exactly the records of its type, and agrees with the
+/// length check `Query::accept` runs.** For every type, class and data of up to [`DATA`] bytes,
+/// [`Record::ipv4_address`] gives the data's four bytes exactly when the record is class `IN`, type A
+/// and four bytes long, and [`Record::ipv6_address`] the sixteen of a class-`IN` AAAA record of
+/// sixteen bytes. A class-`IN` record of either type passes the length check exactly when its decoder
+/// gives `Some`, so no record an answer yields fails to decode, and no record of another type or
+/// class is ever read as an address.
+#[kani::proof]
+#[kani::unwind(18)]
+fn the_typed_decoders_take_exactly_their_records() {
+    let bytes: [u8; DATA] = kani::any();
+    let length: usize = kani::any();
+    kani::assume(length <= DATA);
+    let record = Record {
+        name: Name::root(),
+        record_type: RecordType::from(kani::any::<u16>()),
+        class: Class::from(kani::any::<u16>()),
+        ttl_seconds: kani::any(),
+        data: &bytes[..length],
+        data_offset: kani::any(),
+    };
+    let internet = u16::from(record.class) == 1;
+    let type_number = u16::from(record.record_type);
+
+    match record.ipv4_address() {
+        Some(address) => {
+            assert!(internet && type_number == 1 && length == 4);
+            assert_eq!(address.octets()[..], bytes[..4]);
+        }
+        None => assert!(!(internet && type_number == 1 && length == 4)),
+    }
+    match record.ipv6_address() {
+        Some(address) => {
+            assert!(internet && type_number == 28 && length == 16);
+            assert_eq!(address.octets()[..], bytes[..16]);
+        }
+        None => assert!(!(internet && type_number == 28 && length == 16)),
+    }
+    if internet && type_number == 1 {
+        assert_eq!(
+            record_data_has_its_length(&record),
+            record.ipv4_address().is_some()
+        );
+    } else if internet && type_number == 28 {
+        assert_eq!(
+            record_data_has_its_length(&record),
+            record.ipv6_address().is_some()
+        );
+    } else {
+        assert!(record_data_has_its_length(&record));
+    }
+}
