@@ -3,7 +3,7 @@
 Dates are UTC. One section per release, what changed and why, so a reader of the diff has the
 sentence beside it.
 
-## Unreleased
+## 0.1.0-pre.3
 
 - Breaking: `ReplyError::NoIpv4Address` takes the ratified name `ReplyError::NoAddress`, and its
   documentation and `Display` text name an address of the type asked for rather than an IPv4
