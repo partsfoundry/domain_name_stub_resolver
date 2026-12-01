@@ -265,12 +265,12 @@ fn an_ipv4_address_for_another_name_is_never_taken() {
         .a(OURS, [10, 0, 2, 9]);
     assert_eq!(mixed.judged(), Ok(vec![[10, 0, 2, 9]]));
     let theirs_only = Reply::to(OURS).a("bank.test", [6, 6, 6, 6]);
-    assert_eq!(theirs_only.judged(), Err(ReplyError::NoIpv4Address));
+    assert_eq!(theirs_only.judged(), Err(ReplyError::NoAddress));
 }
 
 #[test]
-fn an_empty_answer_section_is_no_ipv4_address() {
-    assert_eq!(Reply::to(OURS).judged(), Err(ReplyError::NoIpv4Address));
+fn an_empty_answer_section_is_no_address() {
+    assert_eq!(Reply::to(OURS).judged(), Err(ReplyError::NoAddress));
 }
 
 #[test]

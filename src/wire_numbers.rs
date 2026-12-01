@@ -11,7 +11,8 @@ use core::ops::{
 /// associated constants name the types this crate reads; any other value converts in and out
 /// unchanged.
 ///
-/// `Debug` prints a named type by its constant and any other by its number.
+/// `Debug` prints a named type by its constant and any other by its number. A minor release may
+/// name more types, and `Debug` then prints those by their new constants.
 ///
 /// ```
 /// use domain_name_system::RecordType;

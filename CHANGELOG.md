@@ -3,6 +3,18 @@
 Dates are UTC. One section per release, what changed and why, so a reader of the diff has the
 sentence beside it.
 
+## Unreleased
+
+- Breaking: `ReplyError::NoIpv4Address` takes the ratified name `ReplyError::NoAddress`, and its
+  documentation and `Display` text name an address of the type asked for rather than an IPv4
+  address. A later minor release can then add a query for Internet Protocol version 6 (IPv6)
+  addresses without a new refusal or a rename.
+- The documentation promises only what stays true once a query of another record type exists:
+  `Answer::ipv4_addresses` is never empty for an answer to a query for IPv4 addresses,
+  `ReplyError::QuestionMismatch` and `Query::request` name the record type asked for rather than
+  type A, `RecordType`'s `Debug` may print a newly named type by its constant, and the sizes the
+  crate page and the README give for `Answer` are this release's, not a promise.
+
 ## 0.1.0-pre.2
 
 - Breaking: the error types follow decision 0329. Each `Error` refusal that has a position carries

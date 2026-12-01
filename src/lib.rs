@@ -50,7 +50,8 @@
 //! [`Name`] is 256 bytes and `Copy`, and [`Reader::record`] returns a [`Record`] by value, so
 //! [`Query::accept`] copies a name once per record on each of its three passes over the answer
 //! section. [`Answer`] is 296 bytes and `Result<Answer, ReplyError>` is 304, so a caller on a small
-//! stack should count them beside its 514-byte buffer.
+//! stack should count them beside its 514-byte buffer. These are this release's sizes, not a
+//! promise: a minor release may change them.
 
 #![no_std]
 #![forbid(unsafe_code)]
@@ -879,8 +880,8 @@ pub enum ReplyError {
     IdMismatch,
     /// The server truncated it. Over UDP, ask again over TCP.
     Truncated,
-    /// It does not echo exactly our question: one question, our name (ASCII case aside), type A,
-    /// class `IN`.
+    /// It does not echo exactly our question: one question, our name (ASCII case aside), the record
+    /// type asked for, class `IN`.
     QuestionMismatch,
     /// The name does not exist (`NXDOMAIN`).
     NoSuchName,
@@ -893,8 +894,9 @@ pub enum ReplyError {
     /// The canonical name chain, followed only from our name, is longer than [`MAXIMUM_CHAIN`] links, or
     /// loops.
     ChainTooLong,
-    /// The name exists and has no A record, or the answer holds addresses only for other names.
-    NoIpv4Address,
+    /// The name exists and has no address record of the type asked for, or the answer holds
+    /// addresses only for other names.
+    NoAddress,
 }
 
 /// The check that refused the reply, as one lowercase phrase. [`ReplyError::Malformed`] names no detail
@@ -921,8 +923,8 @@ impl core::fmt::Display for ReplyError {
             ReplyError::ChainTooLong => {
                 f.write_str("the canonical name chain is too long or loops")
             }
-            ReplyError::NoIpv4Address => {
-                f.write_str("the reply holds no IPv4 address for the name")
+            ReplyError::NoAddress => {
+                f.write_str("the reply gives the name no address of the type asked for")
             }
         }
     }
@@ -957,7 +959,8 @@ pub struct Answer {
 }
 
 impl Answer {
-    /// The IPv4 addresses, in the order the server gave them. Never empty, and never longer than
+    /// The IPv4 addresses, in the order the server gave them. Never empty for an answer to a query
+    /// for IPv4 addresses, which every query this release builds is, and never longer than
     /// [`MAXIMUM_IPV4_ADDRESSES`], which a minor release may raise.
     ///
     /// They are the standard library's [`Ipv4Addr`], the type a socket takes, so a caller connects
@@ -1030,8 +1033,9 @@ impl Query {
         &self.name
     }
 
-    /// Write the query message (header with RD set, one question, type A, class `IN`) into `out`, and
-    /// return its length. At most [`HEADER_BYTES`] + [`MAXIMUM_NAME_BYTES`] + 4 = 271 bytes, so it
+    /// Write the query message (header with RD set, one question for the query's name and record
+    /// type, class `IN`) into `out`, and return its length. The record type is A for every query
+    /// this release builds. At most [`HEADER_BYTES`] + [`MAXIMUM_NAME_BYTES`] + 4 = 271 bytes, so it
     /// always fits a UDP datagram.
     ///
     /// # Examples
@@ -1255,7 +1259,7 @@ impl Query {
             }
         }
         if answer.count == 0 {
-            return Err(ReplyError::NoIpv4Address);
+            return Err(ReplyError::NoAddress);
         }
         Ok(answer)
     }

@@ -45,7 +45,7 @@ fn debug_prints_the_known_name_or_the_number() {
         format!("{:?}", RecordType::CANONICAL_NAME),
         "RecordType::CANONICAL_NAME"
     );
-    assert_eq!(format!("{:?}", RecordType::from(28)), "RecordType(28)");
+    assert_eq!(format!("{:?}", RecordType::from(16)), "RecordType(16)");
     assert_eq!(format!("{:?}", Class::INTERNET), "Class::INTERNET");
     assert_eq!(format!("{:?}", Class::from(3)), "Class(3)");
     assert_eq!(

@@ -103,7 +103,7 @@ that feeds `Query::accept` arbitrary bytes.
 `Name` is 256 bytes and `Copy`, and `Reader::record` returns a `Record` by value. So `Query::accept` copies
 a name once per record on each of its three passes over the answer section. `Answer` is 296
 bytes and `Result<Answer, ReplyError>` is 304. A caller on a small stack should count them beside its
-514-byte buffer.
+514-byte buffer. These are this release's sizes, not a promise: a minor release may change them.
 
 ## BUGS
 
