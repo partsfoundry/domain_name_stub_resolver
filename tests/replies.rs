@@ -882,8 +882,8 @@ fn the_sizes_the_crate_documents_are_the_sizes_it_has() {
 
     use domain_name_stub_resolver::Answer;
     assert_eq!(size_of::<Name>(), 256);
-    assert_eq!(size_of::<Answer>(), 296);
-    assert_eq!(size_of::<Result<Answer, ReplyError>>(), 296);
+    assert_eq!(size_of::<Answer>(), 288);
+    assert_eq!(size_of::<Result<Answer, ReplyError>>(), 288);
 }
 
 // =================================================================================================
@@ -1302,4 +1302,76 @@ fn the_request_carries_the_type_asked_for() {
     let question = reader.question().unwrap();
     assert_eq!(question.record_type, RecordType::IPV6_ADDRESS);
     assert_eq!(question.class, Class::INTERNET);
+}
+
+#[test]
+fn each_decoder_takes_only_internet_records_of_its_own_type() {
+    let four = [10, 0, 2, 9];
+    let a = RecordType::IPV4_ADDRESS;
+    let aaaa = RecordType::IPV6_ADDRESS;
+    let chaos = Class::from(3);
+    let r = Reply::to(OURS)
+        .record(&wire(OURS), a, Class::INTERNET, 60, &four)
+        .record(&wire(OURS), a, chaos, 60, &four)
+        .record(&wire(OURS), aaaa, Class::INTERNET, 60, &four)
+        .record(&wire(OURS), aaaa, Class::INTERNET, 60, &SIX)
+        .record(&wire(OURS), aaaa, chaos, 60, &SIX)
+        .record(&wire(OURS), a, Class::INTERNET, 60, &SIX);
+    let mut reader = Reader::new(&r.bytes).unwrap();
+    reader.question().unwrap();
+    let decoded: Vec<_> = (0..6)
+        .map(|_| {
+            let record = reader.record().unwrap();
+            (record.ipv4_address(), record.ipv6_address())
+        })
+        .collect();
+    assert_eq!(
+        decoded,
+        [
+            (Some(Ipv4Addr::from(four)), None),
+            (None, None),
+            (None, None),
+            (None, Some(Ipv6Addr::from(SIX))),
+            (None, None),
+            (None, None),
+        ]
+    );
+}
+
+#[test]
+fn debug_prints_the_answer_and_its_records_without_the_reply() {
+    let r = Reply::to(OURS)
+        .a(OURS, [10, 0, 2, 9])
+        .a(OURS, [10, 0, 2, 10]);
+    let answer = Query::new(OUR_ID, OURS).unwrap().accept(&r.bytes).unwrap();
+    let printed = format!("{answer:?}");
+    assert!(printed.starts_with("Answer { record_type: RecordType::IPV4_ADDRESS, canonical: "));
+    assert!(
+        printed.ends_with(", ttl_seconds: 60, records: 2 }"),
+        "{printed}"
+    );
+    let mut records = answer.records();
+    records.next();
+    let printed = format!("{records:?}");
+    assert!(printed.starts_with("Records { record_type: RecordType::IPV4_ADDRESS, owner: "));
+    assert!(printed.ends_with(", left: 1 }"), "{printed}");
+}
+
+#[test]
+fn the_records_end_with_the_answer_section() {
+    // The second record sits past the one the header counts as an answer, where the authority
+    // section starts: owned by our name and of our type, but no answer.
+    let mut r = Reply::to(OURS)
+        .a(OURS, [10, 0, 2, 9])
+        .a(OURS, [10, 0, 2, 10]);
+    r.bytes[6..8].copy_from_slice(&1u16.to_be_bytes());
+    r.bytes[8..10].copy_from_slice(&1u16.to_be_bytes());
+    let answer = Query::new(OUR_ID, OURS).unwrap().accept(&r.bytes).unwrap();
+    let mut records = answer.records();
+    assert_eq!(
+        records.next().and_then(|record| record.ipv4_address()),
+        Some(Ipv4Addr::new(10, 0, 2, 9))
+    );
+    assert_eq!(records.next(), None);
+    assert_eq!(records.next(), None);
 }

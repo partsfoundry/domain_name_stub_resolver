@@ -52,7 +52,7 @@
 //!
 //! [`Name`] is 256 bytes and `Copy`, and [`Reader::record`] returns a [`Record`] by value, so
 //! [`Query::accept`] copies a name once per record on each of its three passes over the answer
-//! section, and [`Answer::records`] once per record on its own. [`Answer`] is 296 bytes, and so is
+//! section, and [`Answer::records`] once per record on its own. [`Answer`] is 288 bytes, and so is
 //! `Result<Answer, ReplyError>`, so a caller on a small stack should count them beside its 514-byte
 //! buffer. These are this release's sizes, not a
 //! promise: a minor release may change them.
@@ -1010,7 +1010,7 @@ fn believable_time_to_live(time_to_live: u32) -> u32 {
 /// The records a reply gave for our name, of the type asked for, after every check passed.
 ///
 /// **It borrows the reply rather than copying from it.** It holds where the answer section starts,
-/// how many records it has, and the name the records belong to; [`Answer::records`] walks the
+/// how many of its records match, and the name the records belong to; [`Answer::records`] walks the
 /// section again and yields the records that match. So an answer has a fixed size, whatever the
 /// reply holds, and keeps every matching record whole: no bound on how many, nor on how long one's
 /// data is. The caller keeps the reply's bytes alive while it reads the answer.
@@ -1020,7 +1020,6 @@ fn believable_time_to_live(time_to_live: u32) -> u32 {
 pub struct Answer<'a> {
     message: &'a [u8],
     answers_offset: usize,
-    answer_count: u16,
     count: u16,
     record_type: RecordType,
     ttl_seconds: u32,
@@ -1053,7 +1052,6 @@ impl<'a> Answer<'a> {
                 message: self.message,
                 off: self.answers_offset,
             },
-            unread: self.answer_count,
             left: self.count,
             record_type: self.record_type,
             owner: self.canonical,
@@ -1104,7 +1102,6 @@ impl<'a> Answer<'a> {
 #[derive(Clone)]
 pub struct Records<'a> {
     reader: Reader<'a>,
-    unread: u16,
     left: u16,
     record_type: RecordType,
     owner: Name,
@@ -1124,10 +1121,10 @@ impl<'a> Iterator for Records<'a> {
     type Item = Record<'a>;
 
     fn next(&mut self) -> Option<Record<'a>> {
-        while self.left > 0 && self.unread > 0 {
-            self.unread -= 1;
-            // `Query::accept` read every record of this section before it returned the answer, so
-            // the rescan cannot fail; a failure would end the walk rather than panic.
+        // `Query::accept` counted the matching records of this section, so the walk finds all of
+        // them before it leaves the section. It also read every record, so the rescan cannot fail;
+        // a failure would end the walk rather than panic.
+        while self.left > 0 {
             let Ok(record) = self.reader.record() else {
                 break;
             };
@@ -1458,7 +1455,6 @@ impl Query {
         Ok(Answer {
             message: reply,
             answers_offset: answers.off,
-            answer_count: h.answer_count,
             count,
             record_type: self.record_type,
             ttl_seconds,
