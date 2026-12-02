@@ -5,7 +5,7 @@ edition = "2024"
 rust-version = "1.88"
 description = "The logic of a DNS stub resolver, without sockets: build a question for any record type, check the reply against it, and get back the verified records"
 license = "MIT OR Apache-2.0"
-repository = "https://github.com/partsfoundry/domain_name_system"
+repository = "https://github.com/partsfoundry/domain_name_stub_resolver"
 documentation = "https://docs.rs/domain_name_stub_resolver"
 readme = "README.md"
 keywords = ["dns", "stub-resolver", "no-std", "rfc1035", "rfc7766"]
@@ -26,8 +26,8 @@ include = [
 ]
 publish = false     # `false` until the release that publishes; that release deletes the line
 
-# The DNS wire format for a stub resolver (RFC 1035, RFC 7766 for TCP): a query for one host name's
-# IPv4 addresses, and the checks a reply must pass before an address in it is believed. Pure
+# The DNS wire format for a stub resolver (RFC 1035, RFC 7766 for TCP): a query for one name and
+# record type, and the checks a reply must pass before a record in it is believed. Pure
 # computation: no socket, no timer, no policy, so the parser that reads network input is
 # host-tested, fuzzed and Kani-checked.
 

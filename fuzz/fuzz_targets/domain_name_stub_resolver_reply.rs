@@ -64,7 +64,7 @@ fuzz_target!(|reply: &[u8]| {
     let asked = Reader::new(reply)
         .and_then(|mut r| r.question())
         .ok()
-        .map(|q| Query::with_record_type(id, q.name, q.record_type))
+        .and_then(|q| Query::with_record_type(id, q.name, q.record_type).ok())
         .unwrap_or_else(|| Query::new(id, "packages.zone.test").unwrap());
 
     if let Ok(answer) = asked.accept(reply) {

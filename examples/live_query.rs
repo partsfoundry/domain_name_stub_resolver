@@ -144,7 +144,8 @@ fn run() -> Result<(), String> {
     let kind = record_type(kind)?;
     let name = domain_name_stub_resolver::Name::from_dotted(name)
         .map_err(|e| format!("name {name:?}: {e}"))?;
-    let query = Query::with_record_type(transaction_id(), name, kind);
+    let query = Query::with_record_type(transaction_id(), name, kind)
+        .map_err(|e| format!("record type {kind:?}: {e}"))?;
 
     println!(
         "query: {} {kind:?} id {:#06x} to {server} over UDP",

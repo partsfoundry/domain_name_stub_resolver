@@ -41,8 +41,6 @@
 
 //! # BUGS
 //!
-//! - A query for a meta type, such as `ANY` (255), never passes: [`Query::accept`] takes only
-//!   records of exactly the type asked for, and no record has a meta type.
 //! - No Extension Mechanisms for DNS (`EDNS`) version 0, so UDP (the User Datagram Protocol) replies stop at [`MAXIMUM_UDP_MESSAGE_BYTES`] and a larger answer costs a TCP
 //!   retry.
 //! - No DNS Security Extensions (DNSSEC): an on-path attacker can forge the reply, id and all. No "0x20" case randomization.
@@ -953,7 +951,8 @@ pub enum ReplyError {
     /// loops.
     ChainTooLong,
     /// The name exists and has no record of the type asked for, or the answer holds such records
-    /// only for other names.
+    /// only for other names. `RFC 2308` calls this answer `NODATA`.
+    #[doc(alias = "NODATA")]
     NoRecord,
 }
 
@@ -1146,6 +1145,45 @@ impl ExactSizeIterator for Records<'_> {}
 
 impl core::iter::FusedIterator for Records<'_> {}
 
+/// Why [`Query::with_record_type`] refused a record type: it names no record a reply could hold, so
+/// no answer to a question for it could pass [`Query::accept`]. The refusal comes before anything is
+/// built or sent. The type numbers are those `RFC 6895` section 3.1 sets aside.
+///
+/// Non-exhaustive: a later release may refuse another range, so a caller matches with a wildcard
+/// arm.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum RecordTypeError {
+    /// Type 0 or 65535, which are reserved.
+    Reserved,
+    /// Type 41, the `OPT` pseudo-record of `EDNS` (`RFC 6891`): it travels in the additional
+    /// section of a message, and no question asks for it.
+    #[doc(alias = "OPT")]
+    PseudoRecord,
+    /// A type from 128 to 255: a question-only type such as `ANY` (255) or `AXFR` (252), or a meta
+    /// type such as `TSIG` (250). None of them is the type of a record an answer holds.
+    #[doc(alias = "QTYPE")]
+    #[doc(alias = "ANY")]
+    MetaType,
+}
+
+/// One lowercase phrase per variant, with no trailing period.
+impl core::fmt::Display for RecordTypeError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str(match self {
+            RecordTypeError::Reserved => "the record type is reserved",
+            RecordTypeError::PseudoRecord => {
+                "the record type is a pseudo-record, which no question asks for"
+            }
+            RecordTypeError::MetaType => {
+                "the record type is a question-only or meta type, which no record has"
+            }
+        })
+    }
+}
+
+impl core::error::Error for RecordTypeError {}
+
 /// Is `record` one an answer about `owner` and `record_type` yields? Class `IN`, the type asked for,
 /// owned by the end of the chain. [`Query::accept`] counts with it and [`Records`] yields with it, so
 /// the two cannot disagree.
@@ -1188,39 +1226,64 @@ impl Query {
     /// a client's text once, checks it against the client's grant, and asks about exactly the name
     /// it checked, rather than parsing the text a second time and trusting the two parses to agree.
     pub fn for_name(id: u16, name: Name) -> Query {
-        Query::with_record_type(id, name, RecordType::IPV4_ADDRESS)
+        Query {
+            id,
+            name,
+            record_type: RecordType::IPV4_ADDRESS,
+        }
     }
 
     /// A query for `name`'s records of `record_type`, in class `IN`. [`Query::accept`] checks a
     /// reply the same way whatever the type, and returns the records of exactly that type.
     ///
     /// A query for [`RecordType::CANONICAL_NAME`] gets our name's own canonical name record, with no
-    /// chain followed. A meta type such as `ANY` (255) names no record type, so no reply to it
-    /// passes (see the crate's BUGS).
+    /// chain followed. A type that no record has, such as `ANY` (255), is refused here, before
+    /// anything is built or sent.
     ///
     /// # Examples
     ///
     /// ```
-    /// use domain_name_stub_resolver::{Name, Query, RecordType};
+    /// use domain_name_stub_resolver::{Name, Query, RecordType, RecordTypeError};
     ///
-    /// # fn main() -> Result<(), domain_name_stub_resolver::Error> {
+    /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
     /// let name = Name::from_dotted("packages.example.test")?;
-    /// let query = Query::with_record_type(0x4e1f, name, RecordType::IPV6_ADDRESS);
+    /// let query = Query::with_record_type(0x4e1f, name, RecordType::IPV6_ADDRESS)?;
     /// let mut datagram = [0u8; 512];
     /// let n = query.request(&mut datagram)?;
     /// assert_eq!(datagram[n - 4..n], [0, 28, 0, 1]); // type AAAA, class IN
     ///
     /// // Mail exchanges (type 15), which this crate has no name or decoder for: their data comes raw.
-    /// let mail = Query::with_record_type(0x4e20, name, RecordType::from(15));
+    /// let mail = Query::with_record_type(0x4e20, name, RecordType::from(15))?;
     /// assert_eq!(u16::from(mail.record_type()), 15);
+    ///
+    /// // `ANY` (255) names no record an answer could hold.
+    /// assert_eq!(
+    ///     Query::with_record_type(0x4e21, name, RecordType::from(255)),
+    ///     Err(RecordTypeError::MetaType),
+    /// );
     /// # Ok(())
     /// # }
     /// ```
-    pub fn with_record_type(id: u16, name: Name, record_type: RecordType) -> Query {
-        Query {
-            id,
-            name,
-            record_type,
+    ///
+    /// # Errors
+    ///
+    /// - [`RecordTypeError::Reserved`] for type 0 or 65535.
+    /// - [`RecordTypeError::PseudoRecord`] for type 41, `OPT`.
+    /// - [`RecordTypeError::MetaType`] for a type from 128 to 255.
+    pub fn with_record_type(
+        id: u16,
+        name: Name,
+        record_type: RecordType,
+    ) -> core::result::Result<Query, RecordTypeError> {
+        match u16::from(record_type) {
+            0 | 0xffff => Err(RecordTypeError::Reserved),
+            41 => Err(RecordTypeError::PseudoRecord),
+            128..=255 => Err(RecordTypeError::MetaType),
+            _ => Ok(Query {
+                id,
+                name,
+                record_type,
+            }),
         }
     }
 
