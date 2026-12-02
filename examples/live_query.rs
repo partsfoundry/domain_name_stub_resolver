@@ -54,10 +54,10 @@ fn server_address(text: &str) -> Result<SocketAddr, String> {
 /// An id that is not a constant: the clock's nanoseconds, mixed. A real resolver draws from an
 /// entropy source; this example only needs a different id on each run.
 fn transaction_id() -> u16 {
-    let nanos = SystemTime::now()
+    let nanoseconds = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.subsec_nanos());
-    let mixed = nanos.wrapping_mul(0x9e37_79b9) ^ std::process::id();
+    let mixed = nanoseconds.wrapping_mul(0x9e37_79b9) ^ std::process::id();
     (mixed >> 8) as u16
 }
 
