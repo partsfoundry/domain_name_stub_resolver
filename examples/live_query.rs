@@ -41,13 +41,13 @@ fn record_type(text: &str) -> Result<RecordType, String> {
     }
 }
 
-fn server_address(text: &str) -> Result<SocketAddr, String> {
-    if let Ok(address) = text.parse::<SocketAddr>() {
-        return Ok(address);
+fn server_socket(text: &str) -> Result<SocketAddr, String> {
+    if let Ok(socket) = text.parse::<SocketAddr>() {
+        return Ok(socket);
     }
     text.trim_matches(['[', ']'])
         .parse::<IpAddr>()
-        .map(|address| SocketAddr::new(address, PORT))
+        .map(|ip| SocketAddr::new(ip, PORT))
         .map_err(|_| format!("server {text:?} is not an address"))
 }
 
@@ -110,10 +110,10 @@ fn report(query: &Query, reply: &[u8]) -> Result<bool, ReplyError> {
         answer.records().len()
     );
     for record in answer.records() {
-        let shown = if let Some(address) = record.ipv4_address() {
-            address.to_string()
-        } else if let Some(address) = record.ipv6_address() {
-            address.to_string()
+        let shown = if let Some(ip) = record.ipv4_address() {
+            ip.to_string()
+        } else if let Some(ip) = record.ipv6_address() {
+            ip.to_string()
         } else if record.record_type == RecordType::CANONICAL_NAME {
             canonical_name_target(reply, &record)
                 .map_or_else(|e| format!("bad name: {e}"), |name| name.to_string())
@@ -140,7 +140,7 @@ fn run() -> Result<(), String> {
         [server, name, kind] => (server, name, kind.as_str()),
         _ => return Err("usage: live_query SERVER NAME [TYPE] [--save FILE]".into()),
     };
-    let server = server_address(server)?;
+    let server = server_socket(server)?;
     let kind = record_type(kind)?;
     let name = domain_name_stub_resolver::Name::from_dotted(name)
         .map_err(|e| format!("name {name:?}: {e}"))?;
