@@ -6,7 +6,7 @@ sentence beside it.
 ## 0.1.0-pre.3
 
 - Breaking: a query may ask for any record type, and `Query::accept` returns the verified records of
-  that type. `Query::with_record_type` builds one for any `RecordType`, and
+  that type. `Query::with_record_type` builds one for a `RecordType`, and
   `Query::record_type` reads it back; `Query::new` and `Query::for_name` still ask for
   type A. The reply passes the same checks whatever the type: the question echo must carry the type
   asked for, and `accept` takes only class-`IN` records of exactly that type, owned by the end of the
@@ -23,6 +23,12 @@ sentence beside it.
   proves it. A minor release can add later decoders. `Query::accept` refuses a reply whose
   answer section holds a class-`IN` AAAA record of other than sixteen bytes, as it did an A record
   of other than four.
+- `Query::with_record_type` returns `Result<Query, RecordTypeError>` and refuses a type that no
+  record has, before anything is built or sent: 0 and 65535 (`RecordTypeError::Reserved`), 41, the
+  `OPT` pseudo-record (`RecordTypeError::PseudoRecord`), and 128 to 255, the question-only and meta
+  types such as `ANY` (`RecordTypeError::MetaType`). A query for one of them could never pass
+  `Query::accept`, so the refusal replaces the bug that said so. A sixth Kani harness proves the
+  check over every type number.
 - `RecordType::IPV6_ADDRESS` names type 28, AAAA, and `Debug` prints it by name.
 - Breaking: `ReplyError::NoIpv4Address` becomes `ReplyError::NoRecord`: the reply
   gives the name no record of the type asked for, the answer `RFC 2308` calls `NODATA`, and the

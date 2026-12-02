@@ -238,3 +238,29 @@ fn the_typed_decoders_take_exactly_their_records() {
         assert!(record_data_has_its_length(&record));
     }
 }
+
+/// Falsification: replayable `falsifications/proofs.a_query_asks_only_for_types_a_record_has.patch`
+/// **`Query::with_record_type` refuses exactly the types no record has, and keeps every other.**
+/// For every one of the 65536 type numbers, it refuses 0 and 65535 as reserved, 41 as the `OPT`
+/// pseudo-record and 128 to 255 as question-only or meta types, and builds a query for any other
+/// type that carries the id, name and type it was given.
+#[kani::proof]
+fn a_query_asks_only_for_types_a_record_has() {
+    let number: u16 = kani::any();
+    let id: u16 = kani::any();
+    let expected = match number {
+        0 | 0xffff => Some(RecordTypeError::Reserved),
+        41 => Some(RecordTypeError::PseudoRecord),
+        128..=255 => Some(RecordTypeError::MetaType),
+        _ => None,
+    };
+    match Query::with_record_type(id, Name::root(), RecordType::from(number)) {
+        Ok(query) => {
+            assert!(expected.is_none(), "a type no record has was asked");
+            assert_eq!(query.id, id);
+            assert_eq!(query.name, Name::root());
+            assert_eq!(u16::from(query.record_type), number);
+        }
+        Err(error) => assert_eq!(Some(error), expected, "the refusal named the wrong cause"),
+    }
+}
