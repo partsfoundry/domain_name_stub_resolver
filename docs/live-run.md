@@ -12,9 +12,9 @@ cargo run --example live_query -- SERVER NAME [TYPE] [--save FILE]
 When `accept` says `ReplyError::Truncated`, the example asks again over the Transmission Control Protocol (TCP) with
 `Query::request_tcp` and `TcpReply`, and judges that reply the same way.
 
-The record types named below are the ones the Domain Name System (DNS) defines: `A` for an Internet
-Protocol version 4 address, `AAAA` for a version 6 address, `CNAME` for a canonical name, `TXT` for text,
-`NS` for a name server and `MX` for a mail exchange. The `EDNS` option lets a client announce that it
+The record types named below come from the Domain Name System (DNS). `A` is an Internet Protocol version 4
+address, and `AAAA` is a version 6 address. `CNAME` is a canonical name, `TXT` is text, `NS` is a name
+server and `MX` is a mail exchange. The `EDNS` option lets a client announce that it
 accepts a reply larger than 512 bytes.
 
 ## The run
