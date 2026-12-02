@@ -84,7 +84,7 @@ Six Kani harnesses in `src/proofs.rs` prove six things:
 - `the_dotted_parse_accepts_exactly_names`: `Name::from_dotted_bytes` never panics and accepts exactly
   the texts that are names.
 - `a_query_asks_only_for_types_a_record_has`: `Query::with_record_type` refuses exactly types 0,
-  41, 128 to 255 and 65535, and keeps the id, name and type of every other.
+  41, 128 to 255 and 65535, and keeps the id and type of every other.
 
 Run them with `cargo kani`. The six take about five minutes together on a laptop, nearly all of it in the dotted parse; one harness takes
 a few seconds. Each harness has a
