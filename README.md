@@ -54,8 +54,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-`Query::new` asks for type A. `Query::with_record_type` asks for any other type, such as
-`RecordType::IPV6_ADDRESS` (AAAA), and `Query::accept` checks its reply the same way. The answer
+`Query::new` asks for type A. `Query::with_record_type` asks for another type, such as
+`RecordType::IPV6_ADDRESS` (AAAA), and `Query::accept` checks its reply the same way. It refuses,
+with a `RecordTypeError`, a type that no record has: 0, 41 (`OPT`), 128 to 255 (such as `ANY`) and
+65535. The answer
 borrows the reply rather than copying from it: `Answer::records` walks the reply's answer section
 again and yields every matching record whole, so an answer has a fixed size and no bound on how many
 records it holds. `Record::data` is a record's raw data, `Record::ipv4_address` and
@@ -69,7 +71,7 @@ the reply that a truncated UDP reply asks for.
 
 ## What is proven
 
-Five Kani harnesses in `src/proofs.rs` prove five things:
+Six Kani harnesses in `src/proofs.rs` prove six things:
 
 - `the_name_decoder_is_total_and_in_bounds`: on any bytes and any start offset, the name decoder
   stays inside the message and terminates.
@@ -81,8 +83,10 @@ Five Kani harnesses in `src/proofs.rs` prove five things:
   agree with the length check `Query::accept` runs.
 - `the_dotted_parse_accepts_exactly_names`: `Name::from_dotted_bytes` never panics and accepts exactly
   the texts that are names.
+- `a_query_asks_only_for_types_a_record_has`: `Query::with_record_type` refuses exactly types 0,
+  41, 128 to 255 and 65535, and keeps the id and type of every other.
 
-Run them with `cargo kani`. The five take about five minutes together on a laptop, nearly all of it in the dotted parse; one harness takes
+Run them with `cargo kani`. The six take about five minutes together on a laptop, nearly all of it in the dotted parse; one harness takes
 a few seconds. Each harness has a
 falsification patch in `falsifications/` that applies a defect the harness is there to catch. Apply
 one and the harness must fail:
@@ -120,8 +124,6 @@ bytes, and so is `Result<Answer, ReplyError>`. A caller on a small stack should 
 
 ## BUGS
 
-- A query for a meta type, such as `ANY` (255), never passes: `Query::accept` takes only records of
-  exactly the type asked for, and no record has a meta type.
 - No Extension Mechanisms for DNS (`EDNS`) version 0, so UDP replies stop at `MAXIMUM_UDP_MESSAGE_BYTES` and a larger answer costs a TCP
   retry.
 - No DNS Security Extensions (DNSSEC): an on-path attacker can forge the reply, transaction id and all. No "0x20" case

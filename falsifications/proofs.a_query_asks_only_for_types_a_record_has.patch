@@ -1,0 +1,18 @@
+Falsifies `domain_name_stub_resolver::proofs::a_query_asks_only_for_types_a_record_has`.
+
+The defect: `Query::with_record_type` no longer refuses type 41, so a query for the `OPT`
+pseudo-record, which no question asks for, is built and sent.
+
+Expected to fail: `assert!(expected.is_none(), "a type no record has was asked")`, on type 41.
+
+diff --git a/src/lib.rs b/src/lib.rs
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -1277,7 +1277,6 @@ impl Query {
+     ) -> core::result::Result<Query, RecordTypeError> {
+         match u16::from(record_type) {
+             0 | 0xffff => Err(RecordTypeError::Reserved),
+-            41 => Err(RecordTypeError::PseudoRecord),
+             128..=255 => Err(RecordTypeError::MetaType),
+             _ => Ok(Query {
+                 id,
