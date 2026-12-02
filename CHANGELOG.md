@@ -35,6 +35,9 @@ sentence beside it.
   documentation finds it under that alias.
 - `Answer` shrinks from 296 bytes to 288, and `Result<Answer, ReplyError>` from 304 to 288. These are this
   release's sizes, not a promise.
+- The package and repository now go by `domain_name_stub_resolver`, not `domain_name_system`, since the
+  crate is the logic of a stub resolver and not the whole Domain Name System. This is a rename. A dependent changes the name
+  in its manifest and in its `use` paths; the crate's items are otherwise as listed above.
 
 ## 0.1.0-pre.2
 
