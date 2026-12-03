@@ -1,6 +1,6 @@
 [package]
 name = "domain_name_stub_resolver"
-version = "0.1.0-pre.3"
+version = "0.1.0-pre.4"
 edition = "2024"
 rust-version = "1.88"
 description = "The logic of a DNS stub resolver, without sockets: build a question for any record type, check the reply against it, and get back the verified records"

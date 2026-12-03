@@ -8,11 +8,12 @@ Expected to fail: `assert!(expected.is_none(), "a type no record has was asked")
 diff --git a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -1277,7 +1277,6 @@ impl Query {
+@@ -1277,7 +1277,7 @@ impl Query {
      ) -> core::result::Result<Query, RecordTypeError> {
          match u16::from(record_type) {
              0 | 0xffff => Err(RecordTypeError::Reserved),
--            41 => Err(RecordTypeError::PseudoRecord),
-             128..=255 => Err(RecordTypeError::MetaType),
+-            41 | 128..=255 => Err(RecordTypeError::QuestionOrMetaType),
++            128..=255 => Err(RecordTypeError::QuestionOrMetaType),
              _ => Ok(Query {
                  id,
+                 name,

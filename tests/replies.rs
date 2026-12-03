@@ -1299,11 +1299,11 @@ fn a_type_no_record_has_is_refused_at_each_boundary() {
     assert_eq!(ask(0), Err(RecordTypeError::Reserved));
     assert_eq!(ask(1), Ok(1));
     assert_eq!(ask(40), Ok(40));
-    assert_eq!(ask(41), Err(RecordTypeError::PseudoRecord));
+    assert_eq!(ask(41), Err(RecordTypeError::QuestionOrMetaType));
     assert_eq!(ask(42), Ok(42));
     assert_eq!(ask(127), Ok(127));
-    assert_eq!(ask(128), Err(RecordTypeError::MetaType));
-    assert_eq!(ask(255), Err(RecordTypeError::MetaType));
+    assert_eq!(ask(128), Err(RecordTypeError::QuestionOrMetaType));
+    assert_eq!(ask(255), Err(RecordTypeError::QuestionOrMetaType));
     assert_eq!(ask(256), Ok(256));
     assert_eq!(ask(65534), Ok(65534));
     assert_eq!(ask(65535), Err(RecordTypeError::Reserved));
@@ -1330,16 +1330,15 @@ fn every_other_type_is_asked_as_given() {
 fn a_record_type_refusal_prints_one_lowercase_phrase() {
     for error in [
         RecordTypeError::Reserved,
-        RecordTypeError::PseudoRecord,
-        RecordTypeError::MetaType,
+        RecordTypeError::QuestionOrMetaType,
     ] {
         let text = error.to_string();
         assert!(text.starts_with("the record type is "), "{text}");
         assert!(!text.ends_with('.'), "{text}");
     }
     assert_ne!(
-        RecordTypeError::PseudoRecord.to_string(),
-        RecordTypeError::MetaType.to_string()
+        RecordTypeError::Reserved.to_string(),
+        RecordTypeError::QuestionOrMetaType.to_string()
     );
 }
 
