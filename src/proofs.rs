@@ -241,8 +241,8 @@ fn the_typed_decoders_take_exactly_their_records() {
 
 /// Falsification: replayable `falsifications/proofs.a_query_asks_only_for_types_a_record_has.patch`
 /// **`Query::with_record_type` refuses exactly the types no record has, and keeps every other.**
-/// For every one of the 65536 type numbers, it refuses 0 and 65535 as reserved, 41 as the `OPT`
-/// pseudo-record and 128 to 255 as question-only or meta types, and builds a query for any other
+/// For every one of the 65536 type numbers, it refuses 0 and 65535 as reserved, 41 (`OPT`)
+/// and 128 to 255 as a question or meta type, and builds a query for any other
 /// type that carries the id and type it was given. The name moves through untouched, and the tests
 /// check it; comparing two 256-byte names here would cost the solver minutes and prove nothing more.
 #[kani::proof]
@@ -251,8 +251,7 @@ fn a_query_asks_only_for_types_a_record_has() {
     let id: u16 = kani::any();
     let expected = match number {
         0 | 0xffff => Some(RecordTypeError::Reserved),
-        41 => Some(RecordTypeError::PseudoRecord),
-        128..=255 => Some(RecordTypeError::MetaType),
+        41 | 128..=255 => Some(RecordTypeError::QuestionOrMetaType),
         _ => None,
     };
     match Query::with_record_type(id, Name::root(), RecordType::from(number)) {

@@ -3,6 +3,15 @@
 Dates are UTC. One section per release, what changed and why, so a reader of the diff has the
 sentence beside it.
 
+## 0.1.0-pre.4
+
+- Breaking: `RecordTypeError::PseudoRecord` and `RecordTypeError::MetaType` are one variant,
+  `RecordTypeError::QuestionOrMetaType`, for type 41 and for 128 to 255. `RFC 6895` section 3.1
+  counts `OPT` among the Meta-TYPEs and `ANY`, `AXFR`, `IXFR`, `MAILA` and `MAILB` as QTYPEs, and
+  assigns 128 to 255 to Q and Meta-TYPEs together, so no line between a pseudo-record and a meta
+  type is the RFC's. The documentation finds the variant under `OPT`, `QTYPE`, `ANY` and
+  `Meta-TYPE`. A caller that matched the old two names matches the one.
+
 ## 0.1.0-pre.3
 
 - Breaking: a query may ask for any record type, and `Query::accept` returns the verified records of

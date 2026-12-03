@@ -56,8 +56,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 `Query::new` asks for type A. `Query::with_record_type` asks for another type, such as
 `RecordType::IPV6_ADDRESS` (AAAA), and `Query::accept` checks its reply the same way. It refuses,
-with a `RecordTypeError`, a type that no record has: 0, 41 (`OPT`), 128 to 255 (such as `ANY`) and
-65535. The answer
+with a `RecordTypeError`, a type that no record has: 0 and 65535 (`Reserved`), and 41 (`OPT`) and 128 to 255 (such as
+`ANY`), a question or meta type (`QuestionOrMetaType`). The answer
 borrows the reply rather than copying from it: `Answer::records` walks the reply's answer section
 again and yields every matching record whole, so an answer has a fixed size and no bound on how many
 records it holds. `Record::data` is a record's raw data, `Record::ipv4_address` and

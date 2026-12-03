@@ -1156,15 +1156,16 @@ impl core::iter::FusedIterator for Records<'_> {}
 pub enum RecordTypeError {
     /// Type 0 or 65535, which are reserved.
     Reserved,
-    /// Type 41, the `OPT` pseudo-record of `EDNS` (`RFC 6891`): it travels in the additional
-    /// section of a message, and no question asks for it.
+    /// Type 41 (`OPT`, the `EDNS` pseudo-record of `RFC 6891`) or a type from 128 to 255: a type
+    /// that is only a question or only a meta type, such as `ANY` (255), `AXFR` (252) or `TSIG`
+    /// (250). `RFC 6895` section 3.1 counts `OPT` among the Meta-TYPEs, `ANY`, `AXFR`, `IXFR`,
+    /// `MAILA` and `MAILB` as QTYPEs, and assigns 128 to 255 to Q and Meta-TYPEs together. None of
+    /// them is the type of a record an answer holds.
     #[doc(alias = "OPT")]
-    PseudoRecord,
-    /// A type from 128 to 255: a question-only type such as `ANY` (255) or `AXFR` (252), or a meta
-    /// type such as `TSIG` (250). None of them is the type of a record an answer holds.
     #[doc(alias = "QTYPE")]
     #[doc(alias = "ANY")]
-    MetaType,
+    #[doc(alias = "Meta-TYPE")]
+    QuestionOrMetaType,
 }
 
 /// One lowercase phrase per variant, with no trailing period.
@@ -1172,11 +1173,8 @@ impl core::fmt::Display for RecordTypeError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.write_str(match self {
             RecordTypeError::Reserved => "the record type is reserved",
-            RecordTypeError::PseudoRecord => {
-                "the record type is a pseudo-record, which no question asks for"
-            }
-            RecordTypeError::MetaType => {
-                "the record type is a question-only or meta type, which no record has"
+            RecordTypeError::QuestionOrMetaType => {
+                "the record type is only a question or a meta type, which no record has"
             }
         })
     }
@@ -1259,7 +1257,7 @@ impl Query {
     /// // `ANY` (255) names no record an answer could hold.
     /// assert_eq!(
     ///     Query::with_record_type(0x4e21, name, RecordType::from(255)),
-    ///     Err(RecordTypeError::MetaType),
+    ///     Err(RecordTypeError::QuestionOrMetaType),
     /// );
     /// # Ok(())
     /// # }
@@ -1268,8 +1266,7 @@ impl Query {
     /// # Errors
     ///
     /// - [`RecordTypeError::Reserved`] for type 0 or 65535.
-    /// - [`RecordTypeError::PseudoRecord`] for type 41, `OPT`.
-    /// - [`RecordTypeError::MetaType`] for a type from 128 to 255.
+    /// - [`RecordTypeError::QuestionOrMetaType`] for type 41 (`OPT`) or a type from 128 to 255.
     pub fn with_record_type(
         id: u16,
         name: Name,
@@ -1277,8 +1274,7 @@ impl Query {
     ) -> core::result::Result<Query, RecordTypeError> {
         match u16::from(record_type) {
             0 | 0xffff => Err(RecordTypeError::Reserved),
-            41 => Err(RecordTypeError::PseudoRecord),
-            128..=255 => Err(RecordTypeError::MetaType),
+            41 | 128..=255 => Err(RecordTypeError::QuestionOrMetaType),
             _ => Ok(Query {
                 id,
                 name,
