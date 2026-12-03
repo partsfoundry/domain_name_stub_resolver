@@ -1159,7 +1159,7 @@ pub enum RecordTypeError {
     /// Type 41 (`OPT`, the `EDNS` pseudo-record of `RFC 6891`) or a type from 128 to 255: a type
     /// that is only a question or only a meta type, such as `ANY` (255), `AXFR` (252) or `TSIG`
     /// (250). `RFC 6895` section 3.1 counts `OPT` among the Meta-TYPEs, `ANY`, `AXFR`, `IXFR`,
-    /// `MAILA` and `MAILB` as QTYPEs, and assigns 128 to 255 to Q and Meta-TYPEs together. None of
+    /// `MAILA` and `MAILB` as `QTYPE`s, and assigns 128 to 255 to Q and Meta-TYPEs together. None of
     /// them is the type of a record an answer holds.
     #[doc(alias = "OPT")]
     #[doc(alias = "QTYPE")]
