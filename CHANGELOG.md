@@ -7,8 +7,8 @@ sentence beside it.
 
 - Breaking: `RecordTypeError::PseudoRecord` and `RecordTypeError::MetaType` are one variant,
   `RecordTypeError::QuestionOrMetaType`, for type 41 and for 128 to 255. `RFC 6895` section 3.1
-  counts `OPT` among the Meta-TYPEs and `ANY`, `AXFR`, `IXFR`, `MAILA` and `MAILB` as QTYPEs. It
-  assigns 128 to 255 to Q and Meta-TYPEs together. So `RFC 6895` draws no line between a pseudo-record
+  counts `OPT` among the Meta-TYPEs and `ANY`, `AXFR`, `IXFR`, `MAILA` and `MAILB` as `QTYPE`s. It
+  assigns 128 to 255 to `Q` and Meta-TYPEs together. So `RFC 6895` draws no line between a pseudo-record
   and a meta type. The documentation finds the variant under `OPT`, `QTYPE`, `ANY` and
   `Meta-TYPE`. A caller that matched the old two names matches the one.
 
