@@ -107,7 +107,8 @@ Seven Kani harnesses in `src/proofs.rs` prove seven things:
   id, flags, question count, type and class, and every bare header. `Query::accept` reports truncation, a response code
   or a missing record exactly when the reply echoes the question asked.
 
-Run them with `cargo kani`, or one with `--harness <name>`. The seven take about ten minutes together on a desktop, most of it in the dotted parse. The name
+Run them with `cargo kani`, or one with `--harness <name>`. The seven take about ten minutes together on a desktop, most of it in the dotted parse, which alone takes about seven minutes (401 seconds in one run, 445 in
+another). The name
 decoder takes about a minute and a half, and the others take under a minute each. Each harness has a
 falsification patch, `falsifications/proofs.<harness>.patch`, that applies a defect the harness is there to catch. Apply
 one in a git checkout with no changes of its own and the harness must fail:
