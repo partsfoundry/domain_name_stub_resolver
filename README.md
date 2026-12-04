@@ -70,6 +70,18 @@ records it holds. `Record::data` is a record's raw data, `Record::ipv4_address` 
 `Record::ipv6_address` decode the two address types, and `Answer::ipv4_addresses` and
 `Answer::ipv6_addresses` run them over every record.
 
+`Name::from_dotted` takes `""` and `"."` as the root, the name with no labels, and `Name::root()` returns the same.
+
+The crate's `Result<T>` is `core::result::Result<T, Error>`. A glob import (`use domain_name_stub_resolver::*;`) brings it in
+and hides the standard `Result<T, E>`, so write `core::result::Result<T, E>` there, or import the names you use.
+
+A program that builds a reply by hand writes a compression pointer as two bytes: `0xc0 | (offset >> 8)`, then
+`offset & 0xff`. The offset counts from the first byte of the message (over TCP, the message without its two-byte length), and
+must be below 0x4000. A pointer must point before the start of the name that holds it, and each further pointer in that name must point before the last one. The crate refuses a pointer that does not. The question's name starts at
+`HEADER_BYTES`, 12, so a pointer to it is `0xc0, 0x0c`, as in the example above. The crate has no helper that computes an
+offset for you: a name you write after the question starts at 12 plus the bytes already written, and `Name::as_bytes().len()` gives the
+bytes a name takes in wire form. For a reply you received, `Record::data_offset` is where a record's data starts.
+
 Over TCP, `Query::request_tcp` writes the two-byte length prefix and `TcpReply` collects a reply from
 however many reads it arrives in. Size its buffer for the largest reply you accept, up to
 `MAXIMUM_TCP_MESSAGE_BYTES` plus 2. A buffer no larger than `MAXIMUM_UDP_MESSAGE_BYTES` (the UDP limit) cannot hold
@@ -95,7 +107,8 @@ Seven Kani harnesses in `src/proofs.rs` prove seven things:
   id, flags, question count, type and class, and every bare header. `Query::accept` reports truncation, a response code
   or a missing record exactly when the reply echoes the question asked.
 
-Run them with `cargo kani`, or one with `--harness <name>`. The seven take about ten minutes together on a desktop, seven of them in the dotted parse. The name
+Run them with `cargo kani`, or one with `--harness <name>`. The seven take about ten minutes together on a desktop, most of it in the dotted parse, which alone takes about seven minutes (401 seconds in one run, 445 in
+another). The name
 decoder takes about a minute and a half, and the others take under a minute each. Each harness has a
 falsification patch, `falsifications/proofs.<harness>.patch`, that applies a defect the harness is there to catch. Apply
 one in a git checkout with no changes of its own and the harness must fail:
@@ -122,12 +135,14 @@ unsupported constructs, and many `Description:` lines, some of them `UNREACHABLE
 The tests in `tests/replies.rs` read three real replies captured from a recursive server. Their
 capture command is in `tests/fixtures/README.md`. The crate's own `fuzz/` directory holds a target
 that feeds `Query::accept` arbitrary bytes. It needs `cargo-fuzz` and a nightly toolchain. The scratch directory comes first, so that what a run
-finds does not land among the committed inputs:
+finds does not land among the committed inputs. It lives under `target/`, which git ignores, so it stays inside the clone and leaves the
+tree clean:
 
 ```sh
 cargo install --locked cargo-fuzz
 rustup toolchain install nightly
-work=$(mktemp -d)
+work=target/fuzz-work
+mkdir -p "$work"
 cargo +nightly fuzz run domain_name_stub_resolver_reply "$work" fuzz/corpus/domain_name_stub_resolver_reply -- -max_total_time=60
 ```
 
