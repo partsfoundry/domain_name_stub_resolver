@@ -263,3 +263,74 @@ fn a_query_asks_only_for_types_a_record_has() {
         Err(error) => assert_eq!(Some(error), expected, "the refusal named the wrong cause"),
     }
 }
+
+/// A header, then one question about the root: its one name byte, its type and its class.
+const ROOT_REPLY: usize = HEADER_BYTES + 5;
+
+/// Falsification: replayable `falsifications/proofs.a_verdict_needs_our_question_echoed.patch`
+/// **A reply's truncation flag, response code and records count only once it echoes our question.**
+/// For every id, flags and question count, and every type and class of one question about the root,
+/// `accept` of a type A query for the root or for `a` returns [`ReplyError::Truncated`],
+/// [`ReplyError::NoSuchName`], [`ReplyError::ServerError`] or [`ReplyError::NoRecord`] only when the
+/// reply carries our id and exactly one question, ours; and when it does, the truncation flag decides
+/// before the code. The same holds of every bare header, which echoes nothing. The name byte is fixed
+/// and the answer section empty because the decoder has its own proof, and a symbolic name here
+/// would cost the solver minutes.
+#[kani::proof]
+#[kani::unwind(6)]
+fn a_verdict_needs_our_question_echoed() {
+    let [id, flags, count, kind, class]: [[u8; 2]; 5] = kani::any();
+    let reply: [u8; ROOT_REPLY] = [
+        id[0], id[1], flags[0], flags[1], count[0], count[1], 0, 0, 0, 0, 0, 0, // the header
+        0, // the root's name
+        kind[0], kind[1], class[0], class[1],
+    ];
+    let root = Query::for_name(kani::any(), Name::root());
+    let mut other = root;
+    other.name.bytes[..2].copy_from_slice(&[1, b'a']);
+    other.name.length_bytes = 3;
+
+    kani::assert(
+        !is_verdict(&root, &reply[..HEADER_BYTES]),
+        "a verdict from a reply that echoes no question",
+    );
+    kani::assert(
+        !is_verdict(&other, &reply),
+        "a verdict from a reply that echoes another name",
+    );
+    // Read apart from the parser, from the bytes.
+    let ours = id == root.id.to_be_bytes()
+        && count == [0, 1]
+        && kind == [0, 1]
+        && class == [0, 1]
+        && flags[0] & 0xf8 == 0x80;
+    kani::assert(
+        is_verdict(&root, &reply) == ours,
+        "a verdict and our question echoed do not agree",
+    );
+    if ours && flags[0] & 0x02 != 0 {
+        kani::assert(
+            matches!(root.accept(&reply), Err(ReplyError::Truncated)),
+            "truncation of our answer went unreported",
+        );
+    }
+}
+
+/// Whether `accept` reported what the server said, rather than refusing the reply as not ours.
+fn is_verdict(query: &Query, reply: &[u8]) -> bool {
+    match query.accept(reply) {
+        Ok(_) | Err(ReplyError::ChainTooLong) => panic!("a reply with no record gave one"),
+        Err(
+            ReplyError::Truncated
+            | ReplyError::NoSuchName
+            | ReplyError::ServerError { .. }
+            | ReplyError::NoRecord,
+        ) => true,
+        Err(
+            ReplyError::Malformed(_)
+            | ReplyError::NotAResponse
+            | ReplyError::IdMismatch
+            | ReplyError::QuestionMismatch,
+        ) => false,
+    }
+}

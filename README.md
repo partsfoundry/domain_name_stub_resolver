@@ -5,18 +5,24 @@
 [![license](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](https://github.com/partsfoundry/domain_name_stub_resolver#license)
 [![minimum Rust version](https://img.shields.io/badge/rust-1.88%2B-blue.svg)](https://github.com/partsfoundry/domain_name_stub_resolver/blob/main/Cargo.toml)
 
-The logic of a Domain Name System (DNS) stub resolver (`RFC 1123` section 6.1.3.1), without sockets: build a question for any
-record type, check the reply against it, and get back the verified records. `RFC 1035` defines the wire format, and `RFC 7766`
+The logic of a Domain Name System (DNS) stub resolver (`RFC 1123` section 6.1.3.1), without sockets: build one question for any
+record type, check one reply against it, and get back the verified records. `RFC 1035` defines the wire format, and `RFC 7766`
 defines its use over the Transmission Control Protocol (TCP). Each record's data comes raw, and two decoders read the Internet
-Protocol version 4 (IPv4) and version 6 (IPv6) addresses of A and AAAA records. `no_std`, no dependencies, no `unsafe`. There
-is no socket, no timer and no policy. Which program sends these bytes, and which names a client may ask about, are the
-caller's business.
+Protocol version 4 (IPv4) and version 6 (IPv6) addresses of A and AAAA records. `no_std`, no dependencies, no `unsafe`. It judges
+one reply at a time. It has no socket, no retry, no timeout, no source of transaction ids, no Extension Mechanisms for DNS
+(`EDNS`) and no cache. Sending the bytes, waiting, asking again, choosing an unguessable id, and which names a client may ask
+about are the caller's business.
 
 Every byte parsed here came from a server the caller may not trust, so the parser is total on any
 input. `Query::accept` believes as little as it can. It takes only the records of the type asked for, owned by the end of
 the canonical name (CNAME) chain that starts at the name asked for, so a reply about `example.com` cannot plant an
 address for another name. It reads nothing from the authority and additional sections. `ReplyError`
-lists its nine refusals in the order the checks run.
+lists its nine refusals in the order the checks run. A reply must echo the question asked (one question, its name, type and
+class) before its truncation flag or its response code counts (`RFC 5452` section 9.1). Some servers answer a query they cannot
+parse with a format error (`FORMERR`) and no question. `accept` refuses that as `ReplyError::QuestionMismatch` too, and a truncated reply with no question, because
+nothing in either but the id ties it to the query. Over the User Datagram Protocol (UDP) a caller ignores the refusal and
+listens until its own timeout. Over TCP it ends the query. `RFC 7766` section 7 asks a client to match the question only if the
+reply contains one, so `accept` is stricter than that text over TCP, on purpose.
 
 ## EXAMPLES
 
@@ -66,12 +72,12 @@ records it holds. `Record::data` is a record's raw data, `Record::ipv4_address` 
 
 Over TCP, `Query::request_tcp` writes the two-byte length prefix and `TcpReply` collects a reply from
 however many reads it arrives in. Size its buffer for the largest reply you accept, up to
-`MAXIMUM_TCP_MESSAGE_BYTES` plus 2. A buffer no larger than `MAXIMUM_UDP_MESSAGE_BYTES` (the User Datagram Protocol (UDP) limit) cannot hold
+`MAXIMUM_TCP_MESSAGE_BYTES` plus 2. A buffer no larger than `MAXIMUM_UDP_MESSAGE_BYTES` (the UDP limit) cannot hold
 the reply that a truncated UDP reply asks for.
 
 ## What is proven
 
-Six Kani harnesses in `src/proofs.rs` prove six things:
+Seven Kani harnesses in `src/proofs.rs` prove seven things:
 
 - `the_name_decoder_is_total_and_in_bounds`: on any bytes and any start offset, the name decoder
   stays inside the message and terminates.
@@ -85,8 +91,11 @@ Six Kani harnesses in `src/proofs.rs` prove six things:
   the texts that are names.
 - `a_query_asks_only_for_types_a_record_has`: `Query::with_record_type` refuses exactly types 0,
   41, 128 to 255 and 65535, and keeps the id and type of every other.
+- `a_verdict_needs_our_question_echoed`: it takes every reply about the root with no records, whatever its
+  id, flags, question count, type and class, and every bare header. `Query::accept` reports truncation, a response code
+  or a missing record exactly when the reply echoes the question asked.
 
-Run them with `cargo kani`. The six take about five minutes together on a laptop, nearly all of it in the dotted parse; one harness takes
+Run them with `cargo kani`. The seven take about five minutes together on a laptop, nearly all of it in the dotted parse; one harness takes
 a few seconds. Each harness has a
 falsification patch in `falsifications/` that applies a defect the harness is there to catch. Apply
 one and the harness must fail:
@@ -124,7 +133,7 @@ bytes, and so is `Result<Answer, ReplyError>`. A caller on a small stack should 
 
 ## BUGS
 
-- No Extension Mechanisms for DNS (`EDNS`) version 0, so UDP replies stop at `MAXIMUM_UDP_MESSAGE_BYTES` and a larger answer costs a TCP
+- No `EDNS` version 0, so UDP replies stop at `MAXIMUM_UDP_MESSAGE_BYTES` and a larger answer costs a TCP
   retry.
 - No DNS Security Extensions (DNSSEC): an on-path attacker can forge the reply, transaction id and all. No "0x20" case
   randomization.

@@ -3,6 +3,25 @@
 Dates are UTC. One section per release, what changed and why, so a reader of the diff has the
 sentence beside it.
 
+## 0.1.0-pre.5
+
+- `Query::accept` requires a reply to echo the question asked before anything else it says counts.
+  A reply with our id and no question gave `ReplyError::NoSuchName` or `ReplyError::ServerError` for
+  its response code. A truncated reply gave `ReplyError::Truncated` before the check of its question.
+  A caller ends the query on the first and asks again over the Transmission Control Protocol (TCP) on
+  the second, so a forger who guessed only the id could cause either. Both now give
+  `ReplyError::QuestionMismatch`, or `ReplyError::Malformed` for a question that does not parse. Over
+  the User Datagram Protocol (UDP) a caller ignores either and keeps listening (`RFC 5452` section 9.1).
+- `accept` refuses a format error (`FORMERR`) or a truncated reply with no question the same way. Some
+  servers send one. Over UDP a caller that meets one waits until its own timeout. Over TCP no other
+  reply follows, so a caller ends the query. `RFC 7766` section 7 matches the question only if the
+  reply contains one, so the refusal over TCP is stricter than that text, on purpose.
+- `ReplyError::Truncated` follows `ReplyError::QuestionMismatch` in the declaration, because the
+  variants are in check order. No name changes. A seventh Kani harness,
+  `a_verdict_needs_our_question_echoed`, and a fourth fuzz property check the order.
+- The README, the crate documentation and the package description say that the crate judges one
+  reply, and has no retries, timeouts, transaction ids, `EDNS` or cache.
+
 ## 0.1.0-pre.4
 
 - Breaking: `RecordTypeError::PseudoRecord` and `RecordTypeError::MetaType` are one variant,

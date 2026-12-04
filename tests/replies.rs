@@ -169,6 +169,16 @@ impl Reply {
     }
 }
 
+/// Replies with our id and one question, each with one part of the question not ours.
+fn not_our_question() -> [Reply; 3] {
+    let question_type_at = 12 + wire(OURS).len();
+    let mut other_type = Reply::to(OURS);
+    other_type.bytes[question_type_at + 1] = 28; // AAAA
+    let mut other_class = Reply::to(OURS);
+    other_class.bytes[question_type_at + 3] = 3; // CHAOS
+    [Reply::to("mirror.zone.test"), other_type, other_class]
+}
+
 #[test]
 fn the_hand_builder_agrees_with_the_real_replies() {
     assert_eq!(
@@ -246,17 +256,67 @@ fn response_codes_are_named_and_carried() {
     ));
     let nxdomain = Reply::to(OURS).set_header(|h| h.flags |= HeaderFlags::from(3));
     assert_eq!(nxdomain.judged(), Err(ReplyError::NoSuchName));
-    // A server that could not read the query at all may send back no question, only a code.
-    let formerr = Reply::to(OURS).set_header(|h| {
-        h.question_count = 0;
-        h.flags |= HeaderFlags::from(1);
-    });
+}
+
+#[test]
+fn a_code_without_our_question_is_not_our_answer() {
+    // A reply that carries only our id says nothing about our name, whatever its response code. A
+    // server that could not parse the query may send a format error (`FORMERR`, code 1) with no
+    // question; nothing tells that from a forgery that guessed the id, so it is refused too.
+    for code in 0..16 {
+        for question_count in [0, 2, 0xffff] {
+            let r = Reply::to(OURS).set_header(|h| {
+                h.question_count = question_count;
+                h.flags |= HeaderFlags::from(code);
+            });
+            assert_eq!(r.judged(), Err(ReplyError::QuestionMismatch), "code {code}");
+        }
+        let mut bare = Reply::to(OURS).set_header(|h| {
+            h.question_count = 0;
+            h.flags |= HeaderFlags::from(code);
+        });
+        bare.bytes.truncate(12);
+        assert_eq!(
+            bare.judged(),
+            Err(ReplyError::QuestionMismatch),
+            "bare code {code}"
+        );
+        for other in not_our_question() {
+            let r = other.set_header(|h| h.flags |= HeaderFlags::from(code));
+            assert_eq!(r.judged(), Err(ReplyError::QuestionMismatch), "code {code}");
+        }
+    }
+}
+
+#[test]
+fn truncation_without_our_question_is_not_our_answer() {
+    for question_count in [0, 2] {
+        let r = Reply::to(OURS).set_header(|h| {
+            h.question_count = question_count;
+            h.flags |= HeaderFlags::TRUNCATED;
+        });
+        assert_eq!(r.judged(), Err(ReplyError::QuestionMismatch));
+    }
+    for other in not_our_question() {
+        let r = other.set_header(|h| h.flags |= HeaderFlags::TRUNCATED);
+        assert_eq!(r.judged(), Err(ReplyError::QuestionMismatch));
+    }
+    // Cut inside the question, so the question cannot be read at all.
+    let mut cut = Reply::to(OURS).set_header(|h| h.flags |= HeaderFlags::TRUNCATED);
+    cut.bytes.truncate(12 + wire(OURS).len());
     assert!(matches!(
-        formerr.judged(),
-        Err(ReplyError::ServerError { response_code, .. }) if u8::from(response_code) == 1
+        cut.judged(),
+        Err(ReplyError::Malformed(Error::Truncated { .. }))
     ));
-    let header = formerr.header();
-    assert_eq!(u8::from(header.response_code()), 1);
+}
+
+#[test]
+fn truncation_of_our_answer_is_reported_before_its_code() {
+    for code in 1..16 {
+        let r = Reply::to(OURS)
+            .set_header(|h| h.flags |= HeaderFlags::TRUNCATED | HeaderFlags::from(code));
+        assert_eq!(r.judged(), Err(ReplyError::Truncated), "code {code}");
+    }
 }
 
 #[test]
