@@ -249,7 +249,12 @@ impl core::fmt::Display for Error {
 
 impl core::error::Error for Error {}
 
-/// This crate's results.
+/// This crate's results: `core::result::Result` with [`Error`] fixed as the error type.
+///
+/// A glob import (`use domain_name_stub_resolver::*;`) brings this one-parameter alias into scope
+/// and hides the standard two-parameter `Result`, so `Result<T, E>` then fails to compile with "type
+/// alias takes 1 generic argument but 2 generic arguments were supplied". Import the names you use, or write `core::result::Result<T, E>`
+/// where you need the standard type.
 pub type Result<T> = core::result::Result<T, Error>;
 
 // =================================================================================================

@@ -70,6 +70,9 @@ records it holds. `Record::data` is a record's raw data, `Record::ipv4_address` 
 `Record::ipv6_address` decode the two address types, and `Answer::ipv4_addresses` and
 `Answer::ipv6_addresses` run them over every record.
 
+The crate's `Result<T>` is `core::result::Result<T, Error>`. A glob import (`use domain_name_stub_resolver::*;`) brings it in
+and hides the standard `Result<T, E>`, so write `core::result::Result<T, E>` there, or import the names you use.
+
 Over TCP, `Query::request_tcp` writes the two-byte length prefix and `TcpReply` collects a reply from
 however many reads it arrives in. Size its buffer for the largest reply you accept, up to
 `MAXIMUM_TCP_MESSAGE_BYTES` plus 2. A buffer no larger than `MAXIMUM_UDP_MESSAGE_BYTES` (the UDP limit) cannot hold
