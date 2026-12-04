@@ -77,7 +77,7 @@ and hides the standard `Result<T, E>`, so write `core::result::Result<T, E>` the
 
 A program that builds a reply by hand writes a compression pointer as two bytes: `0xc0 | (offset >> 8)`, then
 `offset & 0xff`. The offset counts from the first byte of the message (over TCP, the message without its two-byte length), and
-must be below 0x4000. A pointer must point strictly before the start of the name that holds it, and the crate refuses one that does not. The question's name starts at
+must be below 0x4000. A pointer must point before the start of the name that holds it, and each further pointer in that name must point before the last one. The crate refuses a pointer that does not. The question's name starts at
 `HEADER_BYTES`, 12, so a pointer to it is `0xc0, 0x0c`, as in the example above. The crate has no helper that computes an
 offset for you: a name you write after the question starts at 12 plus the bytes already written, and `Name::as_bytes().len()` gives the
 bytes a name takes in wire form. For a reply you received, `Record::data_offset` is where a record's data starts.

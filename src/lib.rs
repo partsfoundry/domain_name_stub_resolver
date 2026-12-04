@@ -7,13 +7,12 @@
 //! id, and which names a client may ask about are the caller's work.
 //!
 //! Every byte parsed here came from a server the client may not trust, so the parser is total (Kani
-//! proves seven things: the name decoder, the header codec, the TCP reassembly, the address
-//! decoders, the dotted-name parse, the refusal of the record types no record has, and the rule
-//! that a verdict needs our question echoed; this crate's `fuzz/` target covers the rest), and
+//! proves seven things: the name, header, TCP and address decoders, the dotted-name parse, the
+//! record-type refusals and the question-echo rule; this crate's `fuzz/` target covers the rest), and
 //! [`Query::accept`] believes as little as it can: [`ReplyError`] lists its nine refusals, in check
-//! order, and no code or truncation counts before the question echo. Only records of the type asked for, owned by the end of the canonical name chain from our
-//! name, are taken, so a reply about `example.com` cannot plant an address for `bank.test`; authority
-//! and additional go unread.
+//! order, and no code or truncation counts before the question echo. Only records of the type asked
+//! for, owned by the end of the canonical name chain from our name, are taken, so a reply about
+//! `example.com` cannot plant an address for `bank.test`; authority and additional go unread.
 //!
 //! # Examples
 //!
