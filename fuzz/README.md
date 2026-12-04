@@ -12,7 +12,7 @@ The weekly workflow runs every target for five minutes. To run one by hand, give
 
 ```sh
 mkdir -p "$TMPDIR/work"
-cargo +nightly fuzz run <target> "$TMPDIR/work" corpus/<target>
+cargo +nightly fuzz run <target> "$TMPDIR/work" fuzz/corpus/<target>
 ```
 
 Each `corpus/<target>` directory holds the inputs a run starts from. A crash input is not committed: it becomes a regression test in the crate, beside the code it broke.
