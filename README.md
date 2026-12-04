@@ -70,6 +70,8 @@ records it holds. `Record::data` is a record's raw data, `Record::ipv4_address` 
 `Record::ipv6_address` decode the two address types, and `Answer::ipv4_addresses` and
 `Answer::ipv6_addresses` run them over every record.
 
+`Name::from_dotted` takes `""` and `"."` as the root, the name with no labels, and `Name::root()` returns the same.
+
 The crate's `Result<T>` is `core::result::Result<T, Error>`. A glob import (`use domain_name_stub_resolver::*;`) brings it in
 and hides the standard `Result<T, E>`, so write `core::result::Result<T, E>` there, or import the names you use.
 
