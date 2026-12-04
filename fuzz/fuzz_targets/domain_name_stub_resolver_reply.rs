@@ -19,12 +19,16 @@
 //! 2. **TCP framing does not change the bytes.** Framed and fed in pieces of one, three and all
 //!    bytes, the reply comes back whole, and a buffer one byte too small refuses it.
 //! 3. **The name decoder is total at every offset**, with its resume offset inside the message.
+//! 4. **No verdict without our question.** `accept` gives an answer, or a refusal that reports what
+//!    the server said (truncation, a response code, no record, a chain too long), only when the
+//!    reply carries one question equal to ours. It holds for the query the reply echoes and for one
+//!    with the same id and another name.
 
 #![no_main]
 
 use domain_name_stub_resolver::{
-    Class, Header, Name, Query, Reader, Record, RecordType, TcpReply, canonical_name_target,
-    decode_name,
+    Class, Header, Name, Query, Reader, Record, RecordType, ReplyError, TcpReply,
+    canonical_name_target, decode_name,
 };
 use libfuzzer_sys::fuzz_target;
 
@@ -51,6 +55,28 @@ fn answers(reply: &[u8], record_type: RecordType) -> Vec<Record<'_>> {
     found
 }
 
+/// Property 4, for one query.
+fn no_verdict_without_our_question(query: &Query, reply: &[u8]) {
+    match query.accept(reply) {
+        Ok(_)
+        | Err(
+            ReplyError::Truncated
+            | ReplyError::NoSuchName
+            | ReplyError::ServerError { .. }
+            | ReplyError::ChainTooLong
+            | ReplyError::NoRecord,
+        ) => {}
+        Err(_) => return,
+    }
+    // Read from the bytes: one question, and after its name, the type and class asked for.
+    assert_eq!(reply[4..6], [0, 1], "a verdict without one question");
+    let (name, end) = decode_name(reply, 12).expect("a verdict without a question's name");
+    assert!(name == *query.name(), "a verdict on another name");
+    let mut asked = u16::from(query.record_type()).to_be_bytes().to_vec();
+    asked.extend([0, 1]);
+    assert_eq!(reply[end..end + 4], asked, "a verdict on another question");
+}
+
 fuzz_target!(|reply: &[u8]| {
     // Property 3, first, because everything else rests on it.
     for off in 0..=reply.len() {
@@ -66,6 +92,10 @@ fuzz_target!(|reply: &[u8]| {
         .ok()
         .and_then(|q| Query::with_record_type(id, q.name, q.record_type).ok())
         .unwrap_or_else(|| Query::new(id, "packages.zone.test").unwrap());
+
+    no_verdict_without_our_question(&asked, reply);
+    let unrelated = Query::new(id, "unrelated.zone.test").unwrap();
+    no_verdict_without_our_question(&unrelated, reply);
 
     if let Ok(answer) = asked.accept(reply) {
         // Property 1.

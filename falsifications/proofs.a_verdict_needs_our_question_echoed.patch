@@ -1,0 +1,19 @@
+Falsifies `domain_name_stub_resolver::proofs::a_verdict_needs_our_question_echoed`.
+
+The defect: a reply that does not carry exactly one question is judged by its response code, so a
+forgery that carries only the query's id can say that the name does not exist.
+
+Expected to fail: the check "a verdict from a reply that echoes no question", on a bare header.
+
+diff --git a/src/lib.rs b/src/lib.rs
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -1433,7 +1433,7 @@
+         // must not reach either. A format error (`FORMERR`) sent with no question is refused here
+         // too.
+         if h.question_count != 1 {
+-            return Err(ReplyError::QuestionMismatch);
++            return Err(response_code_reject(h.response_code()));
+         }
+         let question = reader.question().map_err(ReplyError::Malformed)?;
+         if question.name != self.name

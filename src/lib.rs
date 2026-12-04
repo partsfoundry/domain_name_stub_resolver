@@ -1,16 +1,16 @@
 //! **The logic of a Domain Name System (DNS) stub resolver** (`RFC 1123` section 6.1.3.1), without
-//! sockets: build a question for any record type, check the reply against it, and get back the
+//! sockets: build one question for any record type, check one reply against it, and get back the
 //! verified records. `RFC 1035` defines the wire format, and `RFC 7766` its use over the Transmission
 //! Control Protocol (TCP). Records come back with their data raw, and decoders read the Internet
-//! Protocol version 4 (IPv4) and version 6 (IPv6) addresses of A and AAAA records. No socket, timer
-//! or policy; which program sends these bytes, and which names a client may ask about, are the
-//! caller's policy.
+//! Protocol version 4 (IPv4) and version 6 (IPv6) addresses of A and AAAA records. No socket, timer,
+//! retry, transaction id of its own, `EDNS` or cache: sending, waiting, asking again, choosing the
+//! id, and which names a client may ask about are the caller's work.
 //!
 //! Every byte parsed here came from a server the client may not trust, so the parser is total (Kani
 //! proves the name decoder, the header codec, the TCP reassembly and the address decoders, and this crate's `fuzz/`
 //! target covers the rest), and
 //! [`Query::accept`] believes as little as it can: [`ReplyError`] lists its nine refusals, in check
-//! order. Only records of the type asked for, owned by the end of the canonical name chain from our
+//! order, and no code or truncation counts before the question echo. Only records of the type asked for, owned by the end of the canonical name chain from our
 //! name, are taken, so a reply about `example.com` cannot plant an address for `bank.test`; authority
 //! and additional go unread.
 //!
@@ -934,11 +934,12 @@ pub enum ReplyError {
     /// Not our transaction id: over UDP, the sixteen bits an off-path forger must guess, so the
     /// caller draws it from the entropy service.
     IdMismatch,
+    /// It does not echo exactly our question: one question, our name (ASCII case aside), the record
+    /// type asked for, class `IN`. A reply with no question is refused here whatever its response
+    /// code, a format error (`FORMERR`) included.
+    QuestionMismatch,
     /// The server truncated it. Over UDP, ask again over TCP.
     Truncated,
-    /// It does not echo exactly our question: one question, our name (ASCII case aside), the record
-    /// type asked for, class `IN`.
-    QuestionMismatch,
     /// The name does not exist (`NXDOMAIN`).
     NoSuchName,
     /// Any other nonzero response code, carried so a caller can report it.
@@ -967,10 +968,10 @@ impl core::fmt::Display for ReplyError {
                 f.write_str("the message is not a response to a standard query")
             }
             ReplyError::IdMismatch => f.write_str("the reply carries another transaction id"),
-            ReplyError::Truncated => f.write_str("the server truncated the reply"),
             ReplyError::QuestionMismatch => {
                 f.write_str("the reply does not echo the question asked")
             }
+            ReplyError::Truncated => f.write_str("the server truncated the reply"),
             ReplyError::NoSuchName => f.write_str("the name does not exist"),
             ReplyError::ServerError { response_code } => write!(
                 f,
@@ -1427,16 +1428,12 @@ impl Query {
         if h.id != self.id {
             return Err(ReplyError::IdMismatch);
         }
-        if h.flags.contains(HeaderFlags::TRUNCATED) {
-            return Err(ReplyError::Truncated);
-        }
+        // Nothing else the reply says counts until it echoes our question (RFC 5452 section 9.1): a
+        // truncation flag or a response code ends the query, so a forger who guessed only the id
+        // must not reach either. A format error (`FORMERR`) sent with no question is refused here
+        // too.
         if h.question_count != 1 {
-            // A server that could not parse the query may send back no question at all, and then
-            // its response code is the only thing it said.
-            return Err(match (h.question_count, h.response_code()) {
-                (0, ResponseCode::NO_ERROR) | (2.., _) => ReplyError::QuestionMismatch,
-                (_, code) => response_code_reject(code),
-            });
+            return Err(ReplyError::QuestionMismatch);
         }
         let question = reader.question().map_err(ReplyError::Malformed)?;
         if question.name != self.name
@@ -1444,6 +1441,9 @@ impl Query {
             || question.class != Class::INTERNET
         {
             return Err(ReplyError::QuestionMismatch);
+        }
+        if h.flags.contains(HeaderFlags::TRUNCATED) {
+            return Err(ReplyError::Truncated);
         }
         if h.response_code() != ResponseCode::NO_ERROR {
             return Err(response_code_reject(h.response_code()));

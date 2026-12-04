@@ -1,9 +1,9 @@
 [package]
 name = "domain_name_stub_resolver"
-version = "0.1.0-pre.4"
+version = "0.1.0-pre.5"
 edition = "2024"
 rust-version = "1.88"
-description = "The logic of a DNS stub resolver, without sockets: build a question for any record type, check the reply against it, and get back the verified records"
+description = "The logic of a DNS stub resolver, without sockets: build one question for any record type, check one reply against it, and get back the verified records"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/partsfoundry/domain_name_stub_resolver"
 documentation = "https://docs.rs/domain_name_stub_resolver"
