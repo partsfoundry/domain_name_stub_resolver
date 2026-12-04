@@ -19,8 +19,10 @@ the canonical name (CNAME) chain that starts at the name asked for, so a reply a
 address for another name. It reads nothing from the authority and additional sections. `ReplyError`
 lists its nine refusals in the order the checks run. A reply must echo the question asked (one question, its name, type and
 class) before its truncation flag or its response code counts (`RFC 5452` section 9.1). Some servers answer a query they cannot
-parse with a format error (`FORMERR`) and no question. `accept` refuses that as `ReplyError::QuestionMismatch` too, because
-nothing in it but the id ties it to the query.
+parse with a format error (`FORMERR`) and no question. `accept` refuses that as `ReplyError::QuestionMismatch` too, and a truncated reply with no question, because
+nothing in either but the id ties it to the query. Over the User Datagram Protocol (UDP) a caller ignores the refusal and
+listens until its own timeout. Over TCP it ends the query. `RFC 7766` section 7 asks a client to match the question only if the
+reply contains one, so `accept` is stricter than that text over TCP, on purpose.
 
 ## EXAMPLES
 
@@ -70,7 +72,7 @@ records it holds. `Record::data` is a record's raw data, `Record::ipv4_address` 
 
 Over TCP, `Query::request_tcp` writes the two-byte length prefix and `TcpReply` collects a reply from
 however many reads it arrives in. Size its buffer for the largest reply you accept, up to
-`MAXIMUM_TCP_MESSAGE_BYTES` plus 2. A buffer no larger than `MAXIMUM_UDP_MESSAGE_BYTES` (the User Datagram Protocol (UDP) limit) cannot hold
+`MAXIMUM_TCP_MESSAGE_BYTES` plus 2. A buffer no larger than `MAXIMUM_UDP_MESSAGE_BYTES` (the UDP limit) cannot hold
 the reply that a truncated UDP reply asks for.
 
 ## What is proven
