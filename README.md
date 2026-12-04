@@ -122,12 +122,14 @@ unsupported constructs, and many `Description:` lines, some of them `UNREACHABLE
 The tests in `tests/replies.rs` read three real replies captured from a recursive server. Their
 capture command is in `tests/fixtures/README.md`. The crate's own `fuzz/` directory holds a target
 that feeds `Query::accept` arbitrary bytes. It needs `cargo-fuzz` and a nightly toolchain. The scratch directory comes first, so that what a run
-finds does not land among the committed inputs:
+finds does not land among the committed inputs. It lives under `target/`, which git ignores, so it stays inside the clone and leaves the
+tree clean:
 
 ```sh
 cargo install --locked cargo-fuzz
 rustup toolchain install nightly
-work=$(mktemp -d)
+work=target/fuzz-work
+mkdir -p "$work"
 cargo +nightly fuzz run domain_name_stub_resolver_reply "$work" fuzz/corpus/domain_name_stub_resolver_reply -- -max_total_time=60
 ```
 
