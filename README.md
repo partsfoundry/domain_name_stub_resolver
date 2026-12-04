@@ -89,9 +89,9 @@ Seven Kani harnesses in `src/proofs.rs` prove seven things:
   the texts that are names.
 - `a_query_asks_only_for_types_a_record_has`: `Query::with_record_type` refuses exactly types 0,
   41, 128 to 255 and 65535, and keeps the id and type of every other.
-- `a_verdict_needs_our_question_echoed`: for every id, flags, question count, type and class of a reply
-  about the root with no records, and for every bare header, `Query::accept` reports truncation, a response code or a
-  missing record exactly when the reply echoes the question asked.
+- `a_verdict_needs_our_question_echoed`: it takes every reply about the root with no records, whatever its
+  id, flags, question count, type and class, and every bare header. `Query::accept` reports truncation, a response code
+  or a missing record exactly when the reply echoes the question asked.
 
 Run them with `cargo kani`. The seven take about five minutes together on a laptop, nearly all of it in the dotted parse; one harness takes
 a few seconds. Each harness has a

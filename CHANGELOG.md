@@ -7,15 +7,15 @@ sentence beside it.
 
 - `Query::accept` requires a reply to echo the question asked before anything else it says counts.
   A reply with our id and no question gave `ReplyError::NoSuchName` or `ReplyError::ServerError` for
-  its response code, and a truncated reply gave `ReplyError::Truncated` before its question was
-  read. A caller ends the query on the first and asks again over TCP on the second, so a forger who
-  guessed only the id could cause either. Both are now `ReplyError::QuestionMismatch`, or
-  `ReplyError::Malformed` where the question cannot be read, so a caller keeps listening (`RFC 5452`
-  section 9.1). A format error (`FORMERR`) with no question is refused the same way: some servers
-  send one, and a caller that meets one now waits until its own timeout.
-- `ReplyError::Truncated` is declared after `ReplyError::QuestionMismatch`, because the variants are
-  in check order. No name changes. A seventh Kani harness, `a_verdict_needs_our_question_echoed`,
-  and a fourth fuzz property check the order.
+  its response code. A truncated reply gave `ReplyError::Truncated` before the check of its question.
+  A caller ends the query on the first and asks again over the Transmission Control Protocol (TCP) on
+  the second, so a forger who guessed only the id could cause either. Both now give
+  `ReplyError::QuestionMismatch`, or `ReplyError::Malformed` for a question that does not parse, so a
+  caller keeps listening (`RFC 5452` section 9.1). `accept` refuses a format error (`FORMERR`) with no
+  question the same way. Some servers send one, and a caller that meets one waits until its own timeout.
+- `ReplyError::Truncated` follows `ReplyError::QuestionMismatch` in the declaration, because the
+  variants are in check order. No name changes. A seventh Kani harness,
+  `a_verdict_needs_our_question_echoed`, and a fourth fuzz property check the order.
 - The README, the crate documentation and the package description say that the crate judges one
   reply, and has no retries, timeouts, transaction ids, `EDNS` or cache.
 
