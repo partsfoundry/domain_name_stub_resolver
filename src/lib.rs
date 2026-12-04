@@ -398,7 +398,7 @@ impl Name {
     }
 
     /// [`Name::from_dotted`] over the text's bytes, by index rather than with `str::split`, so
-    /// that the parse a resolver's grants rest on is one Kani can prove (`proofs`): the search
+    /// that the parse a resolver's checks rest on is one Kani can prove (`proofs`): the search
     /// behind `split` and `strip_suffix` did not finish on two free bytes in five minutes. A dot is
     /// one byte in UTF-8 and never part of another character, so the bytes split where the text
     /// does, and any byte outside the label alphabet is refused as the text's was.
@@ -450,7 +450,7 @@ impl Name {
     /// same way, because the comparison only ever starts at a label boundary. Every name is within
     /// the root.
     ///
-    /// A resolver grant scoped to a zone uses it: a caller holding a grant for `example.test` may
+    /// A resolver that limits a client to a zone uses it: a client limited to `example.test` may
     /// ask about `example.test` and every name under it, and about nothing else.
     ///
     /// ```
@@ -910,8 +910,8 @@ pub fn canonical_name_target(message: &[u8], record: &Record<'_>) -> Result<Name
 /// must carry. The class is always `IN`.
 ///
 /// The id is the caller's to choose, and over UDP it should be unguessable: it is the only thing an
-/// off-path forger has to guess. This crate has no randomness of its own, deliberately, for the
-/// reason `network_time_protocol::Query::with_nonce` takes its nonce as an argument.
+/// off-path forger has to guess. This crate has no randomness of its own, deliberately: the
+/// caller chooses the source, and a test can choose the id.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Query {
     id: u16,
@@ -932,7 +932,7 @@ pub enum ReplyError {
     /// A query rather than a response, or a response to some other opcode.
     NotAResponse,
     /// Not our transaction id: over UDP, the sixteen bits an off-path forger must guess, so the
-    /// caller draws it from the entropy service.
+    /// caller draws it from a source nobody else can predict.
     IdMismatch,
     /// It does not echo exactly our question: one question, our name (ASCII case aside), the record
     /// type asked for, class `IN`. A reply with no question is refused here whatever its response
@@ -1221,8 +1221,8 @@ impl Query {
         Ok(Query::for_name(id, Name::from_dotted(host)?))
     }
 
-    /// A query for the IPv4 addresses (type A) of a name already in wire form. The resolver parses
-    /// a client's text once, checks it against the client's grant, and asks about exactly the name
+    /// A query for the IPv4 addresses (type A) of a name already in wire form. A resolver parses
+    /// a client's text once, checks that the client may ask, and asks about exactly the name
     /// it checked, rather than parsing the text a second time and trusting the two parses to agree.
     pub fn for_name(id: u16, name: Name) -> Query {
         Query {

@@ -93,10 +93,10 @@ Seven Kani harnesses in `src/proofs.rs` prove seven things:
   id, flags, question count, type and class, and every bare header. `Query::accept` reports truncation, a response code
   or a missing record exactly when the reply echoes the question asked.
 
-Run them with `cargo kani`. The seven take about five minutes together on a laptop, nearly all of it in the dotted parse; one harness takes
-a few seconds. Each harness has a
-falsification patch in `falsifications/` that applies a defect the harness is there to catch. Apply
-one and the harness must fail:
+Run them with `cargo kani`, or one with `--harness <name>`. The seven take about ten minutes together on a desktop, seven of them in the dotted parse. The name
+decoder takes about a minute and a half, and the others take under a minute each. Each harness has a
+falsification patch, `falsifications/proofs.<harness>.patch`, that applies a defect the harness is there to catch. Apply
+one in a git checkout with no changes of its own and the harness must fail:
 
 ```sh
 git apply falsifications/proofs.the_header_round_trips_on_every_value.patch
@@ -114,12 +114,16 @@ cargo build --lib --target x86_64-unknown-none   # also aarch64-unknown-none-sof
 
 The proofs need Kani, which `rustup` does not install. Run `cargo install --locked
 kani-verifier --version 0.68.0`, then `cargo kani setup`. The setup step downloads a model checker, so it needs
-network access and fetches a pinned nightly toolchain. A passing run still prints notes about unreachable code and dead objects under
-`Description:` headings; the line that matters is `VERIFICATION:- SUCCESSFUL`. CI uses version 0.68.0, and another version may verify differently.
+network access and fetches a pinned nightly toolchain. A passing run still prints two warnings, an unstable feature and
+unsupported constructs, and many `Description:` lines, some of them `UNREACHABLE`. The line that matters is `VERIFICATION:- SUCCESSFUL`. CI uses version 0.68.0, and another version may verify differently.
 
 The tests in `tests/replies.rs` read three real replies captured from a recursive server. Their
 capture command is in `tests/fixtures/README.md`. The crate's own `fuzz/` directory holds a target
-that feeds `Query::accept` arbitrary bytes.
+that feeds `Query::accept` arbitrary bytes. It needs `cargo-fuzz` and a nightly toolchain:
+
+```sh
+cargo +nightly fuzz run domain_name_stub_resolver_reply -- -max_total_time=60
+```
 
 ## Sizes
 
