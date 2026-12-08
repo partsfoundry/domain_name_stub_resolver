@@ -5,8 +5,9 @@
 
 # Mutation census row carried from the source tree, as counts: caught 200, missed 3, timeout 4, unviable 21.
 
-src/lib.rs:419 # the mutant keeps the label end at its start, so the scan never advances and loops forever; any test that reaches it hangs
-src/lib.rs:472 # the equal-length case returns on the line above, so `<` and `<=` differ only where the lengths are equal, which is never reached
-src/lib.rs:477 # the mutants leave the offset at zero or step it by zero for a one-byte label, so the walk never advances and loops forever; any test that reaches it hangs
-src/lib.rs:636 # the pointer's six high bits are shifted left eight and its low byte is eight bits, so the fields share no bit and `^` is `|`
-src/lib.rs:821 # the high half is shifted left sixteen and the low half is sixteen bits, so the fields share no bit and `^` is `|`
+src/lib.rs: replace += with *= in Name::from_dotted_bytes # the mutant keeps the label end at its start, so the scan never advances and loops forever; any test that reaches it hangs
+src/lib.rs: replace < with <= in Name::is_within # the equal-length case returns on the line above, so `<` and `<=` differ only where the lengths are equal, which is never reached
+src/lib.rs: replace += with *= in Name::is_within # the mutants leave the offset at zero or step it by zero for a one-byte label, so the walk never advances and loops forever; any test that reaches it hangs
+src/lib.rs: replace + with - in Name::is_within # the mutants leave the offset at zero or step it by zero for a one-byte label, so the walk never advances and loops forever; any test that reaches it hangs
+src/lib.rs: replace | with ^ in decode_name_into # the pointer's six high bits are shifted left eight and its low byte is eight bits, so the fields share no bit and `^` is `|`
+src/lib.rs: replace | with ^ in Reader<'a>::record # the high half is shifted left sixteen and the low half is sixteen bits, so the fields share no bit and `^` is `|`
