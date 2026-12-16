@@ -10,10 +10,12 @@ a second piece that arrives anyway.
 **Measured blind before it was recorded.** The harness first fed the second piece only when the
 first succeeded, and this diff left it green. It now feeds both whatever the first returned.
 
+Region: 1 src/lib.rs TcpReply::feed sha256:a04336b4c6a32c966320284d25176a394bdb2c63ff90d51a8b7f99c8d13fd2d0
+
 diff --git a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -1367,7 +1367,6 @@
+@@ -1628,7 +1628,6 @@
          while !bytes.is_empty() {
              let limit = match self.wanted() {
                  Some(w) if self.have == w => return Err(Error::Trailing { offset: w }),

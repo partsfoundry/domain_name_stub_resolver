@@ -6,10 +6,12 @@ server (or anyone forging one) can send.
 
 Expected to fail: the unwinding assertion, on a message whose pointer targets its own offset.
 
+Region: 1 src/lib.rs decode_name_into sha256:e2b22128245fd9261e5b77f4b788538b92210257b26e33765d84295656c767d5
+
 diff --git a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -641,9 +641,6 @@
+@@ -642,9 +642,6 @@
                  if resume.is_none() {
                      resume = Some(position + 2);
                  }
