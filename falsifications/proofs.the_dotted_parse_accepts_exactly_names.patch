@@ -6,10 +6,12 @@ zero length byte inside it, which ends the name early on the wire.
 Expected to fail: `assert!(is_name, ...)` on `Ok`, for a text with two dots together or a dot at
 its start.
 
+Region: 1 src/lib.rs Name::from_dotted_bytes sha256:a3fe1db5de0bfe5a0fe093f366dd59b4943ce486533567c87b611c5dd0d6776e
+
 diff --git a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -423,9 +423,6 @@
+@@ -424,9 +424,6 @@
                      end += 1;
                  }
                  let label = &body[start..end];

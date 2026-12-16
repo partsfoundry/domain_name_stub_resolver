@@ -5,10 +5,12 @@ forgery that carries only the query's id can say that the name does not exist.
 
 Expected to fail: the check "a verdict from a reply that echoes no question", on a bare header.
 
+Region: 1 src/lib.rs Query::accept sha256:7157e28c6e0cc49063f4c9eecc67dfdc67a70d60e171a81813b432b245c80c6f
+
 diff --git a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -1433,7 +1433,7 @@
+@@ -1438,7 +1438,7 @@
          // must not reach either. A format error (`FORMERR`) sent with no question is refused here
          // too.
          if h.question_count != 1 {

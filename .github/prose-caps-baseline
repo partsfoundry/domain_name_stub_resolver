@@ -1,0 +1,5 @@
+# Prose caps this repository cannot pay yet, read by helpers/prose_caps.py --baseline. One finding
+# a row: <path> <cap> <measured> <reason>. A row holds exactly the number it records, so a document
+# that grows fails, and a row whose finding is gone fails until the row is dropped.
+
+docs/stranger-test.md longest 66 the list of what the README must name is one checklist sentence

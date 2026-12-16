@@ -5,10 +5,12 @@ pseudo-record, which no question asks for, is built and sent.
 
 Expected to fail: `assert!(expected.is_none(), "a type no record has was asked")`, on type 41.
 
+Region: 1 src/lib.rs Query::with_record_type sha256:e0af8a69c478cd78a4db127a3dee936569df17b36bb2c9b7c31f03944e68fced
+
 diff --git a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -1277,7 +1277,7 @@ impl Query {
+@@ -1280,7 +1280,7 @@
      ) -> core::result::Result<Query, RecordTypeError> {
          match u16::from(record_type) {
              0 | 0xffff => Err(RecordTypeError::Reserved),
