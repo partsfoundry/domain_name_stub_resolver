@@ -150,9 +150,10 @@ cargo +nightly fuzz run domain_name_stub_resolver_reply "$work" fuzz/corpus/doma
 
 `Name` is 256 bytes and `Copy`, and `Reader::record` returns a `Record` by value. So `Query::accept` copies
 a name once per record on each of its three passes over the answer section, and `Answer::records`
-once per record on its own. `Answer` is 288
-bytes, and so is `Result<Answer, ReplyError>`. A caller on a small stack should count them beside its
-514-byte buffer. These are this release's sizes, not a promise: a minor release may change them.
+once per record on its own. On a 64-bit target `Answer` is 288 bytes, and so is
+`Result<Answer, ReplyError>`; on a 32-bit target both are 276 bytes. A caller on a small stack should
+count them beside its 514-byte buffer. These are this release's sizes, not a promise: a minor release
+may change them.
 
 ## BUGS
 

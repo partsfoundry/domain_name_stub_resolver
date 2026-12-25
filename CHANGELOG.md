@@ -21,6 +21,8 @@ sentence beside it.
   `a_verdict_needs_our_question_echoed`, and a fourth fuzz property check the order.
 - The README, the crate documentation and the package description say that the crate judges one
   reply, and has no retries, timeouts, transaction ids, `EDNS` or cache.
+- The README and the crate documentation give the size of `Answer` and of `Result<Answer, ReplyError>`
+  on a 32-bit target, 276 bytes, beside the 288 of a 64-bit one. No size changes.
 
 ## 0.1.0-pre.4
 

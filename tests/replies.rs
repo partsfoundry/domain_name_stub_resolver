@@ -943,8 +943,16 @@ fn the_sizes_the_crate_documents_are_the_sizes_it_has() {
 
     use domain_name_stub_resolver::Answer;
     assert_eq!(size_of::<Name>(), 256);
-    assert_eq!(size_of::<Answer>(), 288);
-    assert_eq!(size_of::<Result<Answer, ReplyError>>(), 288);
+    #[cfg(target_pointer_width = "64")]
+    {
+        assert_eq!(size_of::<Answer>(), 288);
+        assert_eq!(size_of::<Result<Answer, ReplyError>>(), 288);
+    }
+    #[cfg(target_pointer_width = "32")]
+    {
+        assert_eq!(size_of::<Answer>(), 276);
+        assert_eq!(size_of::<Result<Answer, ReplyError>>(), 276);
+    }
 }
 
 // =================================================================================================
