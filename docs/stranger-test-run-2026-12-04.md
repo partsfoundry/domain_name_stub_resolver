@@ -36,7 +36,7 @@ a saved copy of its own command output, both outside the folder.
 
 | Measure | Outcome |
 |---|---|
-| Tests | passed: 67 unit, 7 integration and 17 documentation tests |
+| Tests | passed: 0 unit, 67 in `tests/replies.rs`, 7 in `tests/wire_numbers.rs` and 17 documentation tests |
 | Documentation | `cargo doc --no-deps` passed, no warnings |
 | Bare metal | the library built for all three targets |
 | Proofs | `cargo kani`: 7 of 7 harnesses in 620 seconds, 441 of them in the dotted parse |

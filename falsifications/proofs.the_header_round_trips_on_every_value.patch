@@ -5,10 +5,12 @@ The defect: `Header::write` puts the authority and additional counts in each oth
 Expected to fail: `assert_eq!(Header::parse(&buf).unwrap(), h)`, on any header whose two counts
 differ.
 
+Region: 1 src/lib.rs Header::write sha256:318f4eb1cbe703f44d5941c5ba9fad8d8d6562e1eb9961f1d6737e8ae01136b7
+
 diff --git a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -316,8 +316,8 @@
+@@ -325,8 +325,8 @@
              u16::from(self.flags),
              self.question_count,
              self.answer_count,
