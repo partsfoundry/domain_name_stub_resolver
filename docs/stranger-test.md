@@ -18,4 +18,10 @@ What a run is:
    not against the stranger.
 4. Record the date on the line below.
 
-Last run: 2026-12-04
+Last run: 2026-12-28
+
+Result of that run: the crate built, passed its tests, proved all seven harnesses, failed each
+harness under its falsification patch and ran its fuzz target in an empty folder after installing a
+Rust toolchain and a C toolchain, while several statements in the `README.md`, `SECURITY.md` and the
+crate documentation proved stronger than the code supports; the report is at
+[stranger-test-runs/2026-12-28.md](stranger-test-runs/2026-12-28.md).
