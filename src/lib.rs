@@ -1031,9 +1031,10 @@ fn believable_time_to_live(time_to_live: u32) -> u32 {
 ///
 /// [`Query::accept`] reads only the header, the question and the answer section to build one:
 /// authority and additional records go unread, so it accepts a nonzero count for them with no
-/// records, and it accepts and ignores bytes after the last answer record. When two canonical name
-/// records share an owner, the first in section order wins; for an address query, a canonical name
-/// record at an owner wins over an address record there.
+/// records, and it accepts and ignores bytes after the last answer record. Unless the query asks
+/// for the canonical name record itself, the first canonical name record at an owner, in section
+/// order, wins over any later one and over a record of the type asked for at that owner. A query
+/// for the canonical name record returns every one at the name asked for.
 ///
 /// `Debug` prints the type, the name, the time to live and how many records match, not the reply.
 #[derive(Clone, Copy, PartialEq, Eq)]

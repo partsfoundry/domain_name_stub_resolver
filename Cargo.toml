@@ -11,8 +11,8 @@ keywords = ["dns", "stub-resolver", "no-std", "rfc1035", "rfc7766"]
 categories = ["no-std", "no-std::no-alloc", "network-programming", "parser-implementations"]
 # What the package carries: the crate, its tests and their fixtures, the proofs' falsification
 # patches, the README, the changelog and the licenses. The fuzz target, the repository's workflows,
-# hooks, process documents and lint settings stay out, although the README names the `fuzz/`
-# directory and its corpus.
+# hooks, process documents and lint settings stay out, although the README names `fuzz/`,
+# `examples/live_query.rs` and `docs/live-run.md`.
 include = [
     "/src/**",
     "/tests/**",
