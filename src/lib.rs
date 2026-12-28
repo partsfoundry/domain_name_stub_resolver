@@ -19,6 +19,7 @@
 //! taken, so a reply about `example.com` cannot plant an address for `bank.test`; authority and
 //! additional go unread.
 //!
+
 //! # Examples
 //!
 //! A query, the reply a recursive server would send to it, and the address it gives:
@@ -49,7 +50,8 @@
 //! - No Extension Mechanisms for DNS (`EDNS`) version 0, so UDP (the User Datagram Protocol) replies stop at [`MAXIMUM_UDP_MESSAGE_BYTES`] and a larger answer costs a TCP
 //!   retry.
 //! - No DNS Security Extensions (DNSSEC): an on-path attacker can forge the reply, id and all. No "0x20" case randomization.
-//! - Labels hold only ASCII letters, digits, `-` and `_` ([`Name::from_dotted`]): an internationalized name needs its punycode form first, and there is no escape syntax.
+//! - Labels hold only ASCII letters, digits, `-` and `_` ([`Name::from_dotted`]): an
+//!   internationalized name needs its punycode form first, and there is no escape syntax.
 //!
 //! # Sizes
 //!
@@ -1027,6 +1029,12 @@ fn believable_time_to_live(time_to_live: u32) -> u32 {
 /// reply holds, and keeps every matching record whole: no bound on how many, nor on how long one's
 /// data is. The caller keeps the reply's bytes alive while it reads the answer.
 ///
+/// [`Query::accept`] reads only the header, the question and the answer section to build one:
+/// authority and additional records go unread, so it accepts a nonzero count for them with no
+/// records, and it accepts and ignores bytes after the last answer record. When two canonical name
+/// records share an owner, the first in section order wins; for an address query, a canonical name
+/// record at an owner wins over an address record there.
+///
 /// `Debug` prints the type, the name, the time to live and how many records match, not the reply.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Answer<'a> {
@@ -1395,8 +1403,6 @@ impl Query {
     /// of class `IN` whose data is not four or sixteen bytes refuses the whole reply. Total on any
     /// input: a reply cannot panic this, and that is fuzzed.
     ///
-    /// It reads only the header, the question and the answer section: authority and additional records go unread, so it accepts a nonzero count for them with no records, and it accepts and ignores bytes after the last answer record. When two canonical name records share an owner, the first in section order wins; for an address query, a canonical name record at an owner wins over an address record there.
-    ///
     /// # Examples
     ///
     /// ```
@@ -1546,7 +1552,11 @@ fn response_code_reject(code: ResponseCode) -> ReplyError {
 /// (`RFC 7766` section 8). One reply per connection, which is all a stub resolver sends for; bytes past the
 /// announced length are [`Error::Trailing`], not the start of a second message.
 ///
-/// After [`TcpReply::feed`] returns [`Error::Trailing`], [`TcpReply::message`] still returns the announced bytes when they have all arrived; the reply is refused, so discard it rather than pass the message to [`Query::accept`]. After [`Error::Overflow`], [`TcpReply::message`] returns `None`. With a one-byte buffer, a `feed` call carrying one byte returns `Ok(false)` and a later call carrying a byte returns `Error::Overflow`.
+/// After [`TcpReply::feed`] returns [`Error::Trailing`], [`TcpReply::message`] still returns the
+/// announced bytes when they have all arrived; the reply is refused, so discard it rather than pass
+/// the message to [`Query::accept`]. After [`Error::Overflow`], [`TcpReply::message`] returns
+/// `None`. With a one-byte buffer, a `feed` call carrying one byte returns `Ok(false)` and a later
+/// call carrying a byte returns `Error::Overflow`.
 ///
 /// # Examples
 ///
@@ -1633,7 +1643,9 @@ impl<'a> TcpReply<'a> {
     /// # Errors
     ///
     /// - [`Error::Trailing`] for a byte past the announced message, at its offset in the stream.
-    /// - [`Error::Overflow`] when the announced message does not fit the buffer, or the buffer cannot hold the two-byte length. With a one-byte buffer, a call carrying one byte returns `Ok(false)` and a later call carrying a byte returns `Error::Overflow`.
+    /// - [`Error::Overflow`] when the announced message does not fit the buffer, or the buffer
+    ///   cannot hold the two-byte length. With a one-byte buffer, a call carrying one byte returns
+    ///   `Ok(false)` and a later call carrying a byte returns `Error::Overflow`.
     pub fn feed(&mut self, mut bytes: &[u8]) -> Result<bool> {
         while !bytes.is_empty() {
             let limit = match self.wanted() {
