@@ -6,14 +6,13 @@ rust-version = "1.88"
 description = "The logic of a DNS stub resolver, without sockets: build one question for any record type, check one reply against it, and get back the verified records"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/partsfoundry/domain_name_stub_resolver"
-documentation = "https://docs.rs/domain_name_stub_resolver"
 readme = "README.md"
 keywords = ["dns", "stub-resolver", "no-std", "rfc1035", "rfc7766"]
 categories = ["no-std", "no-std::no-alloc", "network-programming", "parser-implementations"]
 # What the package carries: the crate, its tests and their fixtures, the proofs' falsification
-# patches, the README, the changelog and the licenses, so that every path the README names is in
-# it. The fuzz target, the repository's workflows, hooks, process documents and lint settings stay
-# out.
+# patches, the README, the changelog and the licenses. The fuzz target, the repository's workflows,
+# hooks, process documents and lint settings stay out, although the README names the `fuzz/`
+# directory and its corpus.
 include = [
     "/src/**",
     "/tests/**",

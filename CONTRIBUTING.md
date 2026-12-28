@@ -13,14 +13,28 @@ neither requires nor forbids it.
 ## What the gates will ask of a change
 
 - The crate stays `no_std`-friendly, dual licensed `MIT OR Apache-2.0`, and free of vocabulary
-  from any other tree (the `standalone` job reads for it).
+  from any other tree (the shared workflows' `standalone` job reads for it).
 - A proof harness carries a falsification patch, or a reason of at least 200 characters that it
   cannot.
 - A dependency new to the graph holds the pull request until a maintainer approves it, and so does a
-  breaking change against the last release. The hold check stays red until the maintainer clears
+  breaking change against the last release. The hold check (`architect hold`, in `.github/workflows/hold.yml`) stays red until the maintainer clears
   the hold.
 - Standing approval (ruled 2026-11-12 UTC): `libfuzzer-sys` 0.4 is approved in advance as a dependency
   of the unpublished `fuzz/` crate (the cargo-fuzz layout) of any crate repository of this organization, and
   nowhere else. A crate's own `Cargo.toml` never gets it. Its license, `(MIT OR Apache-2.0) AND` the
   National Center for Supercomputing Applications (NCSA) license, needs no `deny.toml` exception
   while `fuzz/` is a workspace of its own, because the supply-chain job reads the crate's manifest only.
+
+## Running the gates locally
+
+From the repository root, these commands run the checks the shared workflows gate on:
+
+```sh
+cargo test
+cargo fmt --all --check
+cargo clippy --all-targets -- -D warnings
+cargo doc --no-deps
+cargo kani
+```
+
+The shared workflows' `standalone` job also runs the prose, manifest and vocabulary checks. `cargo kani` needs the Kani install in the README's `What is proven` section.

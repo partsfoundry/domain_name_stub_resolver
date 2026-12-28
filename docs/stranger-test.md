@@ -24,4 +24,8 @@ Result of that run: the crate built, passed its tests, proved all seven harnesse
 harness under its falsification patch and ran its fuzz target in an empty folder after installing a
 Rust toolchain and a C toolchain, while several statements in the `README.md`, `SECURITY.md` and the
 crate documentation proved stronger than the code supports; the report is at
-[stranger-test-runs/2026-12-28.md](stranger-test-runs/2026-12-28.md). The [Cleanup: small findings #53](https://github.com/partsfoundry/domain_name_stub_resolver/issues/53) issue tracks its findings.
+[stranger-test-runs/2026-12-28.md](stranger-test-runs/2026-12-28.md). The
+[Cleanup: small findings #53](https://github.com/partsfoundry/domain_name_stub_resolver/issues/53)
+issue tracks its findings. The escaped defect
+[#54](https://github.com/partsfoundry/domain_name_stub_resolver/issues/54) records the Transmission
+Control Protocol (TCP) proof gap.

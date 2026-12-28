@@ -71,7 +71,7 @@ sentence beside it.
 
 ## 0.1.0-pre.2
 
-- Breaking: the error types follow decision 0329. Each `Error` refusal that has a position carries
+- Breaking: the error types follow the shared error convention for the library crates. Each `Error` refusal that has a position carries
   it as `offset`, a byte offset into the message, the dotted text or the Transmission Control
   Protocol (TCP) stream; `Overflow` alone has none. Each variant with a field is `#[non_exhaustive]`, so a caller matches it with
   `{ .. }`. `BadLabel` keeps its one cause, a reserved tag on the wire, and the new `EmptyLabel`
@@ -80,13 +80,13 @@ sentence beside it.
   public function has an `# Errors` section listing what it returns. `Error` grows from one byte
   to sixteen, and `Result<Answer, ReplyError>` from 300 bytes to 304.
 
-- Breaking: `Reject` takes the ratified name `ReplyError`, so that the error types' names end
-  in `Error` as decision 0329 asks. It stays exhaustive.
+- Breaking: `Reject` takes the name `ReplyError`, approved by the maintainer, so that the error types' names end
+  in `Error` as that convention asks. It stays exhaustive.
 
 - `MAXIMUM_IPV4_ADDRESSES` stays public at 8, and its documentation now calls it a floor that a
   minor release may raise, so no caller may treat it as exact.
 
-- Breaking: the wire numbers are newtypes over the number, as door 4 of the release review ruled.
+- Breaking: the wire numbers are newtypes over the number, as point 4 of this crate's pre-release review ruled.
   `RecordType` and `Class` wrap a `u16`, `HeaderFlags` the header's sixteen flag bits, and
   `ResponseCode` a `u8`. `record_type::IPV4_ADDRESS` and `record_type::CANONICAL_NAME` become
   `RecordType::IPV4_ADDRESS` and `RecordType::CANONICAL_NAME`, `CLASS_IN` becomes
@@ -105,8 +105,7 @@ sentence beside it.
   release can add a field. `Header` stays fully public, because a caller builds one to write.
 
 - `decode_name` follows at most `MAXIMUM_COMPRESSION_POINTERS` (127) compression pointers within
-  one name and refuses a longer chain with the new `Error::TooManyCompressionPointers`. Both names
-  are ratified. Before, a reply of the largest size
+  one name and refuses a longer chain with the new `Error::TooManyCompressionPointers`. The maintainer approved both names. Before, a reply of the largest size
   a Transmission Control Protocol (TCP) frame can carry could make `Query::accept` spend about a
   second of processor time. That reply held a long chain of pointers and thousands of records that
   point into it. Now the first such name ends the read.
@@ -131,5 +130,4 @@ sentence beside it.
 
 ## BUGS
 
-- The template's lag check guards the CI pin, not this file; a change that matters to a user of
-  the crate belongs in a release line here.
+- The shared workflows fail a call pinned to an older template release, which guards the CI pin rather than this file; a change that matters to a user of the crate belongs in a release line here.

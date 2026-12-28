@@ -3,16 +3,21 @@
 //! verified records. `RFC 1035` defines the wire format, and `RFC 7766` its use over the Transmission
 //! Control Protocol (TCP). Records come back with their data raw, and decoders read the Internet
 //! Protocol version 4 (IPv4) and version 6 (IPv6) addresses of A and AAAA records. No socket, timer,
-//! retry, transaction id of its own, `EDNS` or cache: sending, waiting, asking again, choosing the
-//! id, and which names a client may ask about are the caller's work.
+//! retry, transaction id of its own, `EDNS` or cache: sending, waiting, asking again, checking that
+//! a reply comes from the server asked, choosing the id, and which names a client may ask about are
+//! the caller's work.
 //!
-//! Every byte parsed here came from a server the client may not trust, so the parser is total (Kani
-//! proves seven things: the name, header, TCP and address decoders, the dotted-name parse, the
-//! record-type refusals and the question-echo rule; this crate's `fuzz/` target covers the rest), and
-//! [`Query::accept`] believes as little as it can: [`ReplyError`] lists its nine refusals, in check
-//! order, and no code or truncation counts before the question echo. Only records of the type asked
-//! for, owned by the end of the canonical name chain from our name, are taken, so a reply about
-//! `example.com` cannot plant an address for `bank.test`; authority and additional go unread.
+//! Every byte parsed here came from a server the client may not trust, so the parser never panics:
+//! the tests and the `fuzz/` target exercise it on arbitrary input, and Kani proves seven properties
+//! within bounded inputs (the name decoder for 5-byte messages, start offsets up to 5 and a 32-byte
+//! output; TCP reassembly for two pieces of up to 4 bytes into a 6-byte buffer; the dotted parse for
+//! texts of up to 5 bytes; the typed decoders for data of up to 17 bytes; the header over every field
+//! value; the record-type check over every type number and id; and the question-echo rule over every
+//! id, flags, question count, type and class of a root reply with no records). [`ReplyError`] lists
+//! its nine refusals, in check order, and no code or truncation counts before the question echo. Only
+//! records of the type asked for, owned by the end of the canonical name chain from our name, are
+//! taken, so a reply about `example.com` cannot plant an address for `bank.test`; authority and
+//! additional go unread.
 //!
 //! # Examples
 //!
@@ -44,13 +49,15 @@
 //! - No Extension Mechanisms for DNS (`EDNS`) version 0, so UDP (the User Datagram Protocol) replies stop at [`MAXIMUM_UDP_MESSAGE_BYTES`] and a larger answer costs a TCP
 //!   retry.
 //! - No DNS Security Extensions (DNSSEC): an on-path attacker can forge the reply, id and all. No "0x20" case randomization.
-//! - Labels hold only letters, digits, `-` and `_` ([`Name::from_dotted`]): no escape syntax.
+//! - Labels hold only ASCII letters, digits, `-` and `_` ([`Name::from_dotted`]): an internationalized name needs its punycode form first, and there is no escape syntax.
 //!
 //! # Sizes
 //!
 //! [`Name`] is 256 bytes and `Copy`, and [`Reader::record`] returns a [`Record`] by value, so
-//! [`Query::accept`] copies a name once per record on each of its three passes over the answer
-//! section, and [`Answer::records`] once per record on its own. On a 64-bit target [`Answer`] is 288
+//! [`Query::accept`] copies a name once per record on each pass over the answer section. It makes
+//! one pass to validate every record, up to [`MAXIMUM_CHAIN`] + 1 passes (nine) to follow the chain,
+//! and one to count the matching records, so a reply can cost up to eleven passes.
+//! [`Answer::records`] copies once per record on its own. On a 64-bit target [`Answer`] is 288
 //! bytes, and so is `Result<Answer, ReplyError>`; on a 32-bit target both are 276 bytes. A caller on
 //! a small stack should count them beside its 514-byte buffer. These are this release's sizes, not a
 //! promise: a minor release may change them.
@@ -93,7 +100,7 @@ pub const HEADER_BYTES: usize = 12;
 
 /// How many canonical name links [`Query::accept`] follows before giving up. Real chains are one or two
 /// links (a content delivery network (CDN) alias, sometimes a second); eight leaves room for that and stops a reply that chains
-/// a name through itself from costing more than eight scans of its own answer section.
+/// a name through itself from costing more than nine scans of its own answer section in the chain loop.
 pub const MAXIMUM_CHAIN: usize = 8;
 
 /// How many compression pointers [`decode_name`] follows within one name before refusing it with
@@ -158,7 +165,7 @@ pub enum Error {
         /// many, the root label's own position in a message, or the end of the text.
         offset: usize,
     },
-    /// A dotted name holds a byte outside letters, digits, `-` and `_`.
+    /// A dotted name holds a byte outside ASCII letters, digits, `-` and `_`.
     #[non_exhaustive]
     BadCharacter {
         /// Where the first such byte sits in the text.
@@ -1388,6 +1395,8 @@ impl Query {
     /// of class `IN` whose data is not four or sixteen bytes refuses the whole reply. Total on any
     /// input: a reply cannot panic this, and that is fuzzed.
     ///
+    /// It reads only the header, the question and the answer section: authority and additional records go unread, so it accepts a nonzero count for them with no records, and it accepts and ignores bytes after the last answer record. When two canonical name records share an owner, the first in section order wins; for an address query, a canonical name record at an owner wins over an address record there.
+    ///
     /// # Examples
     ///
     /// ```
@@ -1537,6 +1546,8 @@ fn response_code_reject(code: ResponseCode) -> ReplyError {
 /// (`RFC 7766` section 8). One reply per connection, which is all a stub resolver sends for; bytes past the
 /// announced length are [`Error::Trailing`], not the start of a second message.
 ///
+/// After [`TcpReply::feed`] returns [`Error::Trailing`], [`TcpReply::message`] still returns the announced bytes when they have all arrived; the reply is refused, so discard it rather than pass the message to [`Query::accept`]. After [`Error::Overflow`], [`TcpReply::message`] returns `None`. With a one-byte buffer, a `feed` call carrying one byte returns `Ok(false)` and a later call carrying a byte returns `Error::Overflow`.
+///
 /// # Examples
 ///
 /// ```
@@ -1622,8 +1633,7 @@ impl<'a> TcpReply<'a> {
     /// # Errors
     ///
     /// - [`Error::Trailing`] for a byte past the announced message, at its offset in the stream.
-    /// - [`Error::Overflow`] when the announced message does not fit the buffer, or the buffer is
-    ///   too small to hold even the two-byte length.
+    /// - [`Error::Overflow`] when the announced message does not fit the buffer, or the buffer cannot hold the two-byte length. With a one-byte buffer, a call carrying one byte returns `Ok(false)` and a later call carrying a byte returns `Error::Overflow`.
     pub fn feed(&mut self, mut bytes: &[u8]) -> Result<bool> {
         while !bytes.is_empty() {
             let limit = match self.wanted() {
