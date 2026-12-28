@@ -11,14 +11,17 @@ defines its use over the Transmission Control Protocol (TCP). Each record's data
 Protocol version 4 (IPv4) and version 6 (IPv6) addresses of A and AAAA records. `no_std`, no dependencies, no `unsafe`. It judges
 one reply at a time. It has no socket, no retry, no timeout, no source of transaction ids, no Extension Mechanisms for DNS
 (`EDNS`) and no cache. Sending the bytes, waiting, asking again, choosing an unguessable id, and which names a client may ask
-about are the caller's business. So is checking that a reply comes from the server asked: use a connected User Datagram
-Protocol (UDP) socket, which checks the addresses and ports as `RFC 5452` section 9.1 asks, on an unpredictable source
-port for each query, as section 9.2 asks.
+about are the caller's business. So is checking that a reply comes from the server asked. Use a connected User Datagram
+Protocol (UDP) socket, which checks the addresses and ports as `RFC 5452` section 9.1 asks. Use an unpredictable source port
+for each query, as section 9.2 asks.
 
 Every byte parsed here came from a server the caller may not trust, so the parser never panics on any
 input. `Query::accept` believes as little as it can. It takes only the records of the type asked for, owned by the end of
 the canonical name (CNAME) chain that starts at the name asked for, so a reply about `example.com` cannot plant an
-address for another name. It reads nothing from the authority and additional sections, so it accepts a reply with a nonzero count there and no records. It accepts and ignores bytes after the last answer record. Unless the query asks for the canonical name record itself, the first canonical name record at an owner, in section order, wins over any later one and over a record of the type asked for at that owner. A query for the canonical name record returns every one at the name asked for. `ReplyError`
+address for another name. It reads nothing from the authority and additional sections, so it accepts a reply with a nonzero
+count there and no records. It accepts and ignores bytes after the last answer record. Unless the query asks for the canonical
+name record itself, the first canonical name record at an owner, in section order, wins over any later one and over a record of
+the type asked for at that owner. A query for the canonical name record returns every one at the name asked for. `ReplyError`
 lists its nine refusals in the order the checks run. A reply must echo the question asked (one question, its name, type and
 class) before its truncation flag or its response code counts (`RFC 5452` section 9.1). Some servers answer a query they cannot
 parse with a format error (`FORMERR`) and no question. `accept` refuses that as `ReplyError::QuestionMismatch` too, and a truncated reply with no question, because
