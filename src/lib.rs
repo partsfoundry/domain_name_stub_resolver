@@ -673,11 +673,9 @@ impl core::fmt::Display for Name {
 /// Returns the name and the offset just past it in the original stream (past the first pointer if
 /// there was one, else past the root label), which is where the caller keeps reading.
 ///
-/// Compression pointers must point **strictly backwards**, each target earlier than the last. That
-/// is what a correct encoder always produces, and it is the termination argument: the pointer
-/// budget strictly decreases and every label consumes bytes, so a pointer loop is an
-/// [`Error::PointerForward`] rather than a hang. `src/proofs.rs` checks the termination claim with
-/// Kani.
+/// Compression pointers must point **strictly backwards**, each target earlier than the last, as a
+/// correct encoder always writes them. So a pointer loop is an [`Error::PointerForward`], never a
+/// hang, and `src/proofs.rs` checks with Kani that decoding ends.
 ///
 /// # Examples
 ///
@@ -1597,8 +1595,7 @@ impl Query {
     /// **Judge a reply**, and return the records of the type asked for that it gives for our name,
     /// only if every check [`ReplyError`] lists passes; the checks are the same for every type.
     /// Every record in the answer section is read before any is believed, and an A or AAAA record
-    /// of class `IN` whose data is not four or sixteen bytes refuses the whole reply. Total on any
-    /// input: a reply cannot panic this, and that is fuzzed.
+    /// of class `IN` with data of the wrong length refuses the whole reply. Fuzzed: never panics.
     ///
     /// # Examples
     ///
@@ -1615,8 +1612,7 @@ impl Query {
     /// reply[2] |= 0x80; // QR: a response
     /// reply[3] |= 0x80; // RA
     /// reply[7] = 1; // ANCOUNT = 1
-    /// reply.extend_from_slice(&[0xc0, 0x0c]); // owner: a pointer to the question's name
-    /// reply.extend_from_slice(&[0, 1, 0, 1]); // type A, class IN
+    /// reply.extend_from_slice(&[0xc0, 0x0c, 0, 1, 0, 1]); // owner (a pointer), type A, class IN
     /// reply.extend_from_slice(&300u32.to_be_bytes()); // TTL
     /// reply.extend_from_slice(&[0, 4, 10, 0, 2, 9]); // RDLENGTH 4, then the address
     ///
