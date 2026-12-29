@@ -1,6 +1,6 @@
 [package]
 name = "domain_name_stub_resolver"
-version = "0.1.0-pre.5"
+version = "0.1.0"
 edition = "2024"
 rust-version = "1.88"
 description = "The logic of a DNS stub resolver, without sockets: build one question for any record type, check one reply against it, and get back the verified records"
@@ -23,7 +23,6 @@ include = [
     "/LICENSE-APACHE",
     "/LICENSE-MIT",
 ]
-publish = false     # `false` until the release that publishes; that release deletes the line
 
 # The DNS wire format for a stub resolver (RFC 1035, RFC 7766 for TCP): a query for one name and
 # record type, and the checks a reply must pass before a record in it is believed. Pure
