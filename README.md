@@ -31,11 +31,10 @@ reply contains one, so `accept` is stricter than that text over TCP, on purpose.
 
 ## Using it
 
-The crate has no published release yet; 0.1.0 will be the first, and until then `cargo add domain_name_stub_resolver` fails and a git dependency is the way in. The repository is <https://github.com/partsfoundry/domain_name_stub_resolver>; pin the newest tag, `v0.1.0-pre.5`:
+Add it to a project with Cargo:
 
-```toml
-[dependencies]
-domain_name_stub_resolver = { git = "https://github.com/partsfoundry/domain_name_stub_resolver", tag = "v0.1.0-pre.5" }
+```sh
+cargo add domain_name_stub_resolver
 ```
 
 ## EXAMPLES

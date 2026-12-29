@@ -63,6 +63,8 @@
 //! bytes, and so is `Result<Answer, ReplyError>`; on a 32-bit target both are 276 bytes. A caller on
 //! a small stack should count them beside its 514-byte buffer. These are this release's sizes, not a
 //! promise: a minor release may change them.
+//!
+//! Name: ratified 2026-12-01 (UTC).
 
 #![no_std]
 #![forbid(unsafe_code)]
@@ -81,28 +83,42 @@ pub use wire_numbers::{Class, HeaderFlags, RecordType, ResponseCode};
 struct ReadmeDoctests;
 
 /// The port a name server listens on, over UDP and TCP alike (`RFC 1035` section 4.2).
+///
+/// Name: ratified 2026-11-16 (UTC).
 pub const PORT: u16 = 53;
 
 /// The largest message `RFC 1035` lets travel over the User Datagram Protocol (UDP) without `EDNS`
 /// (section 4.2.1). A reply that would be larger arrives truncated, with
 /// [`HeaderFlags::TRUNCATED`] set.
+///
+/// Name: ratified 2026-11-16 (UTC).
 pub const MAXIMUM_UDP_MESSAGE_BYTES: usize = 512;
 
 /// The largest message `RFC 7766` lets travel over TCP: its two-byte length prefix counts up to
 /// 65,535 bytes, and the prefix itself comes on top.
+///
+/// Name: ratified 2026-11-16 (UTC).
 pub const MAXIMUM_TCP_MESSAGE_BYTES: usize = 65_535;
 
 /// A name in wire form is at most 255 bytes, length bytes and the root label included (section 2.3.4).
+///
+/// Name: ratified 2026-11-16 (UTC).
 pub const MAXIMUM_NAME_BYTES: usize = 255;
 /// A label is at most 63 bytes; the two top bits of a longer count are the compression-pointer tag.
+///
+/// Name: ratified 2026-11-16 (UTC).
 pub const MAXIMUM_LABEL_BYTES: usize = 63;
 
 /// The header every DNS message starts with.
+///
+/// Name: ratified 2026-11-16 (UTC).
 pub const HEADER_BYTES: usize = 12;
 
 /// How many canonical name links [`Query::accept`] follows before giving up. Real chains are one or two
 /// links (a content delivery network (CDN) alias, sometimes a second); eight leaves room for that and stops a reply that chains
 /// a name through itself from costing more than nine scans of its own answer section in the chain loop.
+///
+/// Name: ratified 2026-11-16 (UTC).
 pub const MAXIMUM_CHAIN: usize = 8;
 
 /// How many compression pointers [`decode_name`] follows within one name before refusing it with
@@ -111,6 +127,8 @@ pub const MAXIMUM_CHAIN: usize = 8;
 /// more than 127 hops. The bound keeps the work to read one name proportional to the name rather
 /// than to the message, which matters because [`Query::accept`] reads every name in the answer
 /// section more than once.
+///
+/// Name: ratified 2026-11-29 (UTC).
 pub const MAXIMUM_COMPRESSION_POINTERS: usize = 127;
 
 /// What is wrong with some bytes, as a parser sees them.
@@ -131,78 +149,122 @@ pub const MAXIMUM_COMPRESSION_POINTERS: usize = 127;
 /// Non-exhaustive: longer addresses or `EDNS` version 0 would add variants, so a caller matches with
 /// a wildcard arm. Each variant with fields is non-exhaustive too, so a later release may add a
 /// field: match one with `{ .. }`.
+///
+/// Name: ratified 2026-11-16 (UTC).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Error {
     /// The input ends before the structure it promised.
+    ///
+    /// Name: ratified 2026-11-16 (UTC).
     #[non_exhaustive]
     Truncated {
         /// Where the structure that runs past the end begins: the header, a label's length byte, a
         /// compression pointer, a fixed field or a record's data.
+        ///
+        /// Name: ratified 2026-11-29 (UTC).
         offset: usize,
     },
     /// A label length byte uses the reserved `0x40` or `0x80` tag bits.
+    ///
+    /// Name: ratified 2026-11-16 (UTC).
     #[non_exhaustive]
     BadLabel {
         /// Where the length byte sits.
+        ///
+        /// Name: ratified 2026-11-29 (UTC).
         offset: usize,
     },
     /// A dotted name has an empty label: two dots in a row, or a dot first.
+    ///
+    /// Name: ratified 2026-11-29 (UTC).
     #[non_exhaustive]
     EmptyLabel {
         /// Where the empty label sits in the text: the dot that ends it.
+        ///
+        /// Name: ratified 2026-11-29 (UTC).
         offset: usize,
     },
     /// A label in a dotted name exceeds 63 bytes.
+    ///
+    /// Name: ratified 2026-11-16 (UTC).
     #[non_exhaustive]
     LabelTooLong {
         /// Where the label begins in the text.
+        ///
+        /// Name: ratified 2026-11-29 (UTC).
         offset: usize,
     },
     /// A name exceeds 255 bytes in wire form.
+    ///
+    /// Name: ratified 2026-11-16 (UTC).
     #[non_exhaustive]
     NameTooLong {
         /// Where the label that takes the name past 255 bytes begins: its length byte in a
         /// message, or its first byte in dotted text. When the closing root label is the byte too
         /// many, the root label's own position in a message, or the end of the text.
+        ///
+        /// Name: ratified 2026-11-29 (UTC).
         offset: usize,
     },
     /// A dotted name holds a byte outside ASCII letters, digits, `-` and `_`.
+    ///
+    /// Name: ratified 2026-11-16 (UTC).
     #[non_exhaustive]
     BadCharacter {
         /// Where the first such byte sits in the text.
+        ///
+        /// Name: ratified 2026-11-29 (UTC).
         offset: usize,
     },
     /// A compression pointer that does not point strictly backwards. Every message a correct encoder
     /// produces satisfies that (a pointer names an earlier name), and enforcing it is also what makes
     /// the decoder terminate on a pointer loop.
+    ///
+    /// Name: ratified 2026-11-16 (UTC).
     #[non_exhaustive]
     PointerForward {
         /// Where the pointer sits.
+        ///
+        /// Name: ratified 2026-11-29 (UTC).
         offset: usize,
     },
     /// A name that follows more than [`MAXIMUM_COMPRESSION_POINTERS`] compression pointers. Every
     /// correctly encoded name follows at most that many; the bound stops a chain of pointers from
     /// costing a full walk every time a name that ends in it is read.
+    ///
+    /// Name: ratified 2026-11-29 (UTC).
     #[non_exhaustive]
     TooManyCompressionPointers {
         /// Where the first pointer past the bound sits.
+        ///
+        /// Name: ratified 2026-11-29 (UTC).
         offset: usize,
     },
     /// A record's data is the wrong shape for its type: an A record that is not four bytes, an
     /// AAAA record that is not sixteen, or a canonical name whose name runs past its own record.
+    ///
+    /// Name: ratified 2026-11-16 (UTC).
     #[non_exhaustive]
     BadRecordData {
         /// Where the record's data begins.
+        ///
+        /// Name: ratified 2026-11-29 (UTC).
         offset: usize,
     },
     /// The buffer is too small for the message: an output buffer for a query, or the buffer a TCP
     /// reply collects into, when the reply's length announces more than it holds.
+    ///
+    /// Name: ratified 2026-11-16 (UTC).
     Overflow,
     /// A TCP reply carried bytes after the message its length announced.
+    ///
+    /// Name: ratified 2026-11-16 (UTC).
     #[non_exhaustive]
     Trailing {
         /// Where the first such byte falls in the stream, counting the two-byte length.
+        ///
+        /// Name: ratified 2026-11-29 (UTC).
         offset: usize,
     },
 }
@@ -263,6 +325,8 @@ impl core::error::Error for Error {}
 /// and hides the standard two-parameter `Result`, so `Result<T, E>` then fails to compile with "type
 /// alias takes 1 generic argument but 2 generic arguments were supplied". Import the names you use, or write `core::result::Result<T, E>`
 /// where you need the standard type.
+///
+/// Name: ratified 2026-11-16 (UTC).
 pub type Result<T> = core::result::Result<T, Error>;
 
 // =================================================================================================
@@ -271,23 +335,37 @@ pub type Result<T> = core::result::Result<T, Error>;
 
 /// The 12-byte header, decoded. Judging the flags is the caller's business, so decoding it is
 /// total on any input long enough.
+///
+/// Name: ratified 2026-11-16 (UTC).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Header {
     /// The transaction id a reply must echo.
+    ///
+    /// Name: ratified 2026-11-16 (UTC).
     pub id: u16,
     /// The Query/Response (QR) bit, the opcode, AA, `TC`, recursion desired (RD), recursion
     /// available (RA) and the response code, packed.
+    ///
+    /// Name: ratified 2026-11-16 (UTC).
     pub flags: HeaderFlags,
     /// How many questions follow.
+    ///
+    /// Name: ratified 2026-11-16 (UTC).
     #[doc(alias = "QDCOUNT")]
     pub question_count: u16,
     /// How many answer records follow the questions.
+    ///
+    /// Name: ratified 2026-11-16 (UTC).
     #[doc(alias = "ANCOUNT")]
     pub answer_count: u16,
     /// How many authority records follow the answers.
+    ///
+    /// Name: ratified 2026-11-16 (UTC).
     #[doc(alias = "NSCOUNT")]
     pub authority_count: u16,
     /// How many additional records follow the authority records.
+    ///
+    /// Name: ratified 2026-11-16 (UTC).
     #[doc(alias = "ARCOUNT")]
     pub additional_count: u16,
 }
@@ -298,6 +376,8 @@ impl Header {
     /// # Errors
     ///
     /// [`Error::Truncated`] at offset 0 when `message` is shorter than [`HEADER_BYTES`].
+    ///
+    /// Name: ratified 2026-11-16 (UTC).
     pub fn parse(message: &[u8]) -> Result<Header> {
         let b = message
             .get(..HEADER_BYTES)
@@ -318,6 +398,8 @@ impl Header {
     /// # Errors
     ///
     /// [`Error::Overflow`] when `out` is shorter than [`HEADER_BYTES`].
+    ///
+    /// Name: ratified 2026-11-16 (UTC).
     pub fn write(&self, out: &mut [u8]) -> Result<()> {
         let out = out.get_mut(..HEADER_BYTES).ok_or(Error::Overflow)?;
         let words = [
@@ -335,6 +417,8 @@ impl Header {
     }
 
     /// The response code, the flags' low four bits.
+    ///
+    /// Name: ratified 2026-11-16 (UTC).
     #[doc(alias = "RCODE")]
     pub fn response_code(&self) -> ResponseCode {
         // The mask leaves four bits, so the narrowing keeps them all.
@@ -355,6 +439,8 @@ impl Header {
 /// reads it ([`Name::from_dotted`]).
 ///
 /// `Hash` folds case the same way, so equal names hash equally and a `Name` can key a cache.
+///
+/// Name: ratified 2026-11-16 (UTC).
 #[derive(Clone, Copy)]
 pub struct Name {
     bytes: [u8; MAXIMUM_NAME_BYTES],
@@ -363,6 +449,8 @@ pub struct Name {
 
 impl Name {
     /// The root, the name every other name ends in: one empty label.
+    ///
+    /// Name: ratified 2026-11-16 (UTC).
     pub const fn root() -> Name {
         Name {
             bytes: [0; MAXIMUM_NAME_BYTES],
@@ -371,6 +459,8 @@ impl Name {
     }
 
     /// The wire bytes, root label included.
+    ///
+    /// Name: ratified 2026-11-16 (UTC).
     pub fn as_bytes(&self) -> &[u8] {
         &self.bytes[..self.length_bytes as usize]
     }
@@ -407,6 +497,8 @@ impl Name {
     /// - [`Error::LabelTooLong`] for a label over [`MAXIMUM_LABEL_BYTES`].
     /// - [`Error::BadCharacter`] for a byte outside the label alphabet.
     /// - [`Error::NameTooLong`] when the wire form would pass [`MAXIMUM_NAME_BYTES`].
+    ///
+    /// Name: ratified 2026-11-16 (UTC).
     pub fn from_dotted(text: &str) -> Result<Name> {
         Name::from_dotted_bytes(text.as_bytes())
     }
@@ -474,6 +566,8 @@ impl Name {
     /// assert!(Name::from_dotted("packages.EXAMPLE.test").unwrap().is_within(&zone));
     /// assert!(!Name::from_dotted("evilexample.test").unwrap().is_within(&zone));
     /// ```
+    ///
+    /// Name: ratified 2026-11-16 (UTC).
     pub fn is_within(&self, zone: &Name) -> bool {
         let name = self.as_bytes();
         let zone = zone.as_bytes();
@@ -579,11 +673,9 @@ impl core::fmt::Display for Name {
 /// Returns the name and the offset just past it in the original stream (past the first pointer if
 /// there was one, else past the root label), which is where the caller keeps reading.
 ///
-/// Compression pointers must point **strictly backwards**, each target earlier than the last. That
-/// is what a correct encoder always produces, and it is the termination argument: the pointer
-/// budget strictly decreases and every label consumes bytes, so a pointer loop is an
-/// [`Error::PointerForward`] rather than a hang. `src/proofs.rs` checks the termination claim with
-/// Kani.
+/// Compression pointers must point **strictly backwards**, each target earlier than the last, as a
+/// correct encoder always writes them. So a pointer loop is an [`Error::PointerForward`], never a
+/// hang, and `src/proofs.rs` checks with Kani that decoding ends.
 ///
 /// # Examples
 ///
@@ -614,6 +706,8 @@ impl core::fmt::Display for Name {
 /// [`Error::Truncated`], [`Error::BadLabel`], [`Error::PointerForward`],
 /// [`Error::TooManyCompressionPointers`] past [`MAXIMUM_COMPRESSION_POINTERS`] pointers, or
 /// [`Error::NameTooLong`] past [`MAXIMUM_NAME_BYTES`], each at its offset in `message`.
+///
+/// Name: ratified 2026-11-16 (UTC).
 pub fn decode_name(message: &[u8], off: usize) -> Result<(Name, usize)> {
     let mut out = Name {
         bytes: [0; MAXIMUM_NAME_BYTES],
@@ -697,15 +791,23 @@ pub(crate) fn decode_name_into(
 /// Non-exhaustive: [`Reader::question`] builds one and a caller reads its fields, so a later
 /// release may add a field without breaking a caller. Another crate cannot build one with a struct
 /// literal, nor match it without `..`.
+///
+/// Name: ratified 2026-11-16 (UTC).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Question {
     /// The name asked about.
+    ///
+    /// Name: ratified 2026-11-16 (UTC).
     pub name: Name,
     /// The record type asked for.
+    ///
+    /// Name: ratified 2026-11-16 (UTC).
     #[doc(alias = "QTYPE")]
     pub record_type: RecordType,
     /// The class asked in.
+    ///
+    /// Name: ratified 2026-11-16 (UTC).
     #[doc(alias = "QCLASS")]
     pub class: Class,
 }
@@ -722,25 +824,39 @@ pub struct Question {
 /// position in the message, which no protocol standard fixes, so a later release may add a field beside it
 /// without breaking a caller. Another crate cannot build one with a struct literal, nor match it
 /// without `..`.
+///
+/// Name: ratified 2026-11-16 (UTC).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Record<'a> {
     /// The record's owner.
+    ///
+    /// Name: ratified 2026-11-16 (UTC).
     pub name: Name,
     /// The record type.
+    ///
+    /// Name: ratified 2026-11-16 (UTC).
     #[doc(alias = "TYPE")]
     pub record_type: RecordType,
     /// The class.
+    ///
+    /// Name: ratified 2026-11-16 (UTC).
     #[doc(alias = "CLASS")]
     pub class: Class,
     /// The time to live: seconds a cache may keep the record.
+    ///
+    /// Name: ratified 2026-11-16 (UTC).
     #[doc(alias = "TTL")]
     #[doc(alias = "time to live")]
     pub ttl_seconds: u32,
     /// The record data, raw.
+    ///
+    /// Name: ratified 2026-11-16 (UTC).
     #[doc(alias = "RDATA")]
     pub data: &'a [u8],
     /// Where `data` starts in the message.
+    ///
+    /// Name: ratified 2026-11-16 (UTC).
     pub data_offset: usize,
 }
 
@@ -749,9 +865,13 @@ pub struct Record<'a> {
 /// can rescan a section from a saved position.
 ///
 /// `Debug` prints the header, the read position and the message's length, not the message.
+///
+/// Name: ratified 2026-11-16 (UTC).
 #[derive(Clone)]
 pub struct Reader<'a> {
     /// The message's header, decoded on construction.
+    ///
+    /// Name: ratified 2026-11-16 (UTC).
     pub header: Header,
     message: &'a [u8],
     off: usize,
@@ -773,6 +893,8 @@ impl<'a> Reader<'a> {
     /// # Errors
     ///
     /// [`Error::Truncated`] at offset 0 when `message` is shorter than its header.
+    ///
+    /// Name: ratified 2026-11-16 (UTC).
     pub fn new(message: &'a [u8]) -> Result<Reader<'a>> {
         Ok(Reader {
             header: Header::parse(message)?,
@@ -795,6 +917,8 @@ impl<'a> Reader<'a> {
     ///
     /// Any error of [`decode_name`] for the question's name, or [`Error::Truncated`] when its type
     /// or class runs past the end, each at its offset in the message.
+    ///
+    /// Name: ratified 2026-11-16 (UTC).
     pub fn question(&mut self) -> Result<Question> {
         let (name, off) = decode_name(self.message, self.off)?;
         let record_type = RecordType::from(self.u16_at(off)?);
@@ -813,6 +937,8 @@ impl<'a> Reader<'a> {
     ///
     /// Any error of [`decode_name`] for the owner, or [`Error::Truncated`] when a fixed field or the
     /// data runs past the end, each at its offset in the message.
+    ///
+    /// Name: ratified 2026-11-16 (UTC).
     pub fn record(&mut self) -> Result<Record<'a>> {
         let (name, off) = decode_name(self.message, self.off)?;
         let record_type = RecordType::from(self.u16_at(off)?);
@@ -865,6 +991,8 @@ impl Record<'_> {
     /// # Ok(())
     /// # }
     /// ```
+    ///
+    /// Name: ratified 2026-12-01 (UTC).
     pub fn ipv4_address(&self) -> Option<Ipv4Addr> {
         if self.class != Class::INTERNET || self.record_type != RecordType::IPV4_ADDRESS {
             return None;
@@ -874,6 +1002,8 @@ impl Record<'_> {
 
     /// The address an AAAA record carries: `Some` exactly when the record is class `IN`, type
     /// [`RecordType::IPV6_ADDRESS`] and sixteen bytes of data.
+    ///
+    /// Name: ratified 2026-12-01 (UTC).
     pub fn ipv6_address(&self) -> Option<Ipv6Addr> {
         if self.class != Class::INTERNET || self.record_type != RecordType::IPV6_ADDRESS {
             return None;
@@ -904,6 +1034,8 @@ fn record_data_has_its_length(record: &Record<'_>) -> bool {
 ///
 /// Any error of [`decode_name`], or [`Error::BadRecordData`] at the record's `data_offset` when the
 /// name does not end exactly where the record's data does.
+///
+/// Name: ratified 2026-11-16 (UTC).
 #[doc(alias = "canonical name")]
 #[doc(alias = "CNAME")]
 pub fn canonical_name_target(message: &[u8], record: &Record<'_>) -> Result<Name> {
@@ -926,6 +1058,8 @@ pub fn canonical_name_target(message: &[u8], record: &Record<'_>) -> Result<Name
 /// The id is the caller's to choose, and over UDP it should be unguessable: it is the only thing an
 /// off-path forger has to guess. This crate has no randomness of its own, deliberately: the
 /// caller chooses the source, and a test can choose the id.
+///
+/// Name: ratified 2026-11-16 (UTC).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Query {
     id: u16,
@@ -939,34 +1073,56 @@ pub struct Query {
 /// The enum is exhaustive on purpose: a caller can match every refusal, and a new check is a major
 /// release. [`ReplyError::ServerError`] is non-exhaustive, so a later release may add a field to it:
 /// match it with `{ .. }`.
+///
+/// Name: ratified 2026-11-29 (UTC).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReplyError {
     /// Not a DNS message, or its answer section is not.
+    ///
+    /// Name: ratified 2026-11-16 (UTC).
     Malformed(Error),
     /// A query rather than a response, or a response to some other opcode.
+    ///
+    /// Name: ratified 2026-11-16 (UTC).
     NotAResponse,
     /// Not our transaction id: over UDP, the sixteen bits an off-path forger must guess, so the
     /// caller draws it from a source nobody else can predict.
+    ///
+    /// Name: ratified 2026-11-16 (UTC).
     IdMismatch,
     /// It does not echo exactly our question: one question, our name (ASCII case aside), the record
     /// type asked for, class `IN`. A reply with no question is refused here whatever its response
     /// code, a format error (`FORMERR`) included.
+    ///
+    /// Name: ratified 2026-11-16 (UTC).
     QuestionMismatch,
     /// The server truncated it. Over UDP, ask again over TCP.
+    ///
+    /// Name: ratified 2026-11-16 (UTC).
     Truncated,
     /// The name does not exist (`NXDOMAIN`).
+    ///
+    /// Name: ratified 2026-11-16 (UTC).
     NoSuchName,
     /// Any other nonzero response code, carried so a caller can report it.
+    ///
+    /// Name: ratified 2026-11-16 (UTC).
     #[non_exhaustive]
     ServerError {
         /// The code the server answered with.
+        ///
+        /// Name: ratified 2026-11-29 (UTC).
         response_code: ResponseCode,
     },
     /// The canonical name chain, followed only from our name, is longer than [`MAXIMUM_CHAIN`] links, or
     /// loops.
+    ///
+    /// Name: ratified 2026-11-16 (UTC).
     ChainTooLong,
     /// The name exists and has no record of the type asked for, or the answer holds such records
     /// only for other names. `RFC 2308` calls this answer `NODATA`.
+    ///
+    /// Name: ratified 2026-12-01 (UTC).
     #[doc(alias = "NODATA")]
     NoRecord,
 }
@@ -1037,6 +1193,8 @@ fn believable_time_to_live(time_to_live: u32) -> u32 {
 /// for the canonical name record returns every one at the name asked for.
 ///
 /// `Debug` prints the type, the name, the time to live and how many records match, not the reply.
+///
+/// Name: ratified 2026-12-01 (UTC).
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Answer<'a> {
     message: &'a [u8],
@@ -1066,6 +1224,8 @@ impl<'a> Answer<'a> {
     /// [`Record::ipv6_address`] decode the two address types. The data of an A or AAAA record was
     /// checked for its length before the answer was returned, so those decoders give `Some` for
     /// every record of their type here.
+    ///
+    /// Name: ratified 2026-12-01 (UTC).
     pub fn records(&self) -> Records<'a> {
         Records {
             reader: Reader {
@@ -1085,6 +1245,8 @@ impl<'a> Answer<'a> {
     ///
     /// They are the standard library's [`Ipv4Addr`], the type a socket takes, so a caller connects
     /// to one as it stands; [`Ipv4Addr::octets`] gives the four bytes back.
+    ///
+    /// Name: ratified 2026-11-16 (UTC).
     pub fn ipv4_addresses(&self) -> impl Iterator<Item = Ipv4Addr> + use<'a> {
         self.records().filter_map(|record| record.ipv4_address())
     }
@@ -1092,11 +1254,15 @@ impl<'a> Answer<'a> {
     /// The IPv6 addresses, in the order the server gave them: [`Answer::records`] through
     /// [`Record::ipv6_address`]. Never empty for an answer to a query for type AAAA, and always empty
     /// for an answer to any other.
+    ///
+    /// Name: ratified 2026-12-01 (UTC).
     pub fn ipv6_addresses(&self) -> impl Iterator<Item = Ipv6Addr> + use<'a> {
         self.records().filter_map(|record| record.ipv6_address())
     }
 
     /// The record type the records are: the one the query asked for.
+    ///
+    /// Name: ratified 2026-12-01 (UTC).
     pub fn record_type(&self) -> RecordType {
         self.record_type
     }
@@ -1104,6 +1270,8 @@ impl<'a> Answer<'a> {
     /// The smallest `TTL` along the chain and among the records: how long the whole answer may be
     /// believed, in seconds. A record whose `TTL` has its most significant bit set counts as zero,
     /// as `RFC 2181` section 8 directs, so an answer carrying one is good for no time.
+    ///
+    /// Name: ratified 2026-11-16 (UTC).
     #[doc(alias = "TTL")]
     #[doc(alias = "time to live")]
     pub fn ttl_seconds(&self) -> u32 {
@@ -1111,6 +1279,8 @@ impl<'a> Answer<'a> {
     }
 
     /// The name the records belong to: ours, or the end of the canonical name chain from it.
+    ///
+    /// Name: ratified 2026-11-16 (UTC).
     pub fn canonical(&self) -> &Name {
         &self.canonical
     }
@@ -1120,6 +1290,8 @@ impl<'a> Answer<'a> {
 /// every check already read once, and yields the records that match; it knows how many are left.
 ///
 /// `Debug` prints the type, the name and how many records are left, not the reply.
+///
+/// Name: ratified 2026-12-01 (UTC).
 #[derive(Clone)]
 pub struct Records<'a> {
     reader: Reader<'a>,
@@ -1173,16 +1345,22 @@ impl core::iter::FusedIterator for Records<'_> {}
 ///
 /// Non-exhaustive: a later release may refuse another range, so a caller matches with a wildcard
 /// arm.
+///
+/// Name: ratified 2026-12-03 (UTC).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum RecordTypeError {
     /// Type 0 or 65535, which are reserved.
+    ///
+    /// Name: ratified 2026-12-03 (UTC).
     Reserved,
     /// Type 41 (`OPT`, the `EDNS` pseudo-record of `RFC 6891`) or a type from 128 to 255: a type
     /// that is only a question or only a meta type, such as `ANY` (255), `AXFR` (252) or `TSIG`
     /// (250). `RFC 6895` section 3.1 counts `OPT` among the Meta-TYPEs, `ANY`, `AXFR`, `IXFR`,
     /// `MAILA` and `MAILB` as `QTYPE`s, and assigns 128 to 255 to Q and Meta-TYPEs together. None of
     /// them is the type of a record an answer holds.
+    ///
+    /// Name: ratified 2026-12-03 (UTC).
     #[doc(alias = "OPT")]
     #[doc(alias = "QTYPE")]
     #[doc(alias = "ANY")]
@@ -1238,6 +1416,8 @@ impl Query {
     /// # Errors
     ///
     /// Any error of [`Name::from_dotted`], at its offset in `host`.
+    ///
+    /// Name: ratified 2026-11-16 (UTC).
     pub fn new(id: u16, host: &str) -> Result<Query> {
         Ok(Query::for_name(id, Name::from_dotted(host)?))
     }
@@ -1245,6 +1425,8 @@ impl Query {
     /// A query for the IPv4 addresses (type A) of a name already in wire form. A resolver parses
     /// a client's text once, checks that the client may ask, and asks about exactly the name
     /// it checked, rather than parsing the text a second time and trusting the two parses to agree.
+    ///
+    /// Name: ratified 2026-11-16 (UTC).
     pub fn for_name(id: u16, name: Name) -> Query {
         Query {
             id,
@@ -1289,6 +1471,8 @@ impl Query {
     ///
     /// - [`RecordTypeError::Reserved`] for type 0 or 65535.
     /// - [`RecordTypeError::QuestionOrMetaType`] for type 41 (`OPT`) or a type from 128 to 255.
+    ///
+    /// Name: ratified 2026-12-01 (UTC).
     pub fn with_record_type(
         id: u16,
         name: Name,
@@ -1306,16 +1490,22 @@ impl Query {
     }
 
     /// The transaction id.
+    ///
+    /// Name: ratified 2026-11-16 (UTC).
     pub fn id(&self) -> u16 {
         self.id
     }
 
     /// The name asked about.
+    ///
+    /// Name: ratified 2026-11-16 (UTC).
     pub fn name(&self) -> &Name {
         &self.name
     }
 
     /// The record type asked for.
+    ///
+    /// Name: ratified 2026-12-01 (UTC).
     pub fn record_type(&self) -> RecordType {
         self.record_type
     }
@@ -1347,6 +1537,8 @@ impl Query {
     /// # Errors
     ///
     /// [`Error::Overflow`] when `out` is shorter than the message, and nothing is written.
+    ///
+    /// Name: ratified 2026-11-16 (UTC).
     pub fn request(&self, out: &mut [u8]) -> Result<usize> {
         let name = self.name.as_bytes();
         let len = HEADER_BYTES + name.len() + 4;
@@ -1391,6 +1583,8 @@ impl Query {
     /// # Errors
     ///
     /// [`Error::Overflow`] when `out` is shorter than the framed message.
+    ///
+    /// Name: ratified 2026-11-16 (UTC).
     pub fn request_tcp(&self, out: &mut [u8]) -> Result<usize> {
         let body = out.get_mut(2..).ok_or(Error::Overflow)?;
         let n = self.request(body)?;
@@ -1401,8 +1595,7 @@ impl Query {
     /// **Judge a reply**, and return the records of the type asked for that it gives for our name,
     /// only if every check [`ReplyError`] lists passes; the checks are the same for every type.
     /// Every record in the answer section is read before any is believed, and an A or AAAA record
-    /// of class `IN` whose data is not four or sixteen bytes refuses the whole reply. Total on any
-    /// input: a reply cannot panic this, and that is fuzzed.
+    /// of class `IN` with data of the wrong length refuses the whole reply. Fuzzed: never panics.
     ///
     /// # Examples
     ///
@@ -1419,8 +1612,7 @@ impl Query {
     /// reply[2] |= 0x80; // QR: a response
     /// reply[3] |= 0x80; // RA
     /// reply[7] = 1; // ANCOUNT = 1
-    /// reply.extend_from_slice(&[0xc0, 0x0c]); // owner: a pointer to the question's name
-    /// reply.extend_from_slice(&[0, 1, 0, 1]); // type A, class IN
+    /// reply.extend_from_slice(&[0xc0, 0x0c, 0, 1, 0, 1]); // owner (a pointer), type A, class IN
     /// reply.extend_from_slice(&300u32.to_be_bytes()); // TTL
     /// reply.extend_from_slice(&[0, 4, 10, 0, 2, 9]); // RDLENGTH 4, then the address
     ///
@@ -1438,6 +1630,8 @@ impl Query {
     /// # Errors
     ///
     /// Any [`ReplyError`]: the first check, in the order its variants are declared, that refuses.
+    ///
+    /// Name: ratified 2026-11-16 (UTC).
     pub fn accept<'a>(&self, reply: &'a [u8]) -> core::result::Result<Answer<'a>, ReplyError> {
         let mut reader = Reader::new(reply).map_err(ReplyError::Malformed)?;
         let h = reader.header;
@@ -1578,6 +1772,8 @@ fn response_code_reject(code: ResponseCode) -> ReplyError {
 ///
 /// `Debug` prints how many bytes have arrived, how many the frame holds once its length has arrived,
 /// both counting the two-byte length, and the buffer's capacity; it prints none of the bytes.
+///
+/// Name: ratified 2026-11-16 (UTC).
 pub struct TcpReply<'a> {
     buffer: &'a mut [u8],
     have: usize,
@@ -1600,6 +1796,8 @@ impl<'a> TcpReply<'a> {
     /// A buffer no larger than [`MAXIMUM_UDP_MESSAGE_BYTES`] cannot hold the TCP reply that a
     /// truncated UDP reply asks for, which defeats the retry. Size it for the largest reply the
     /// caller accepts, up to [`MAXIMUM_TCP_MESSAGE_BYTES`] + 2.
+    ///
+    /// Name: ratified 2026-11-16 (UTC).
     pub fn new(buffer: &'a mut [u8]) -> TcpReply<'a> {
         TcpReply { buffer, have: 0 }
     }
@@ -1647,6 +1845,8 @@ impl<'a> TcpReply<'a> {
     /// - [`Error::Overflow`] when the announced message does not fit the buffer, or the buffer
     ///   cannot hold the two-byte length. With a one-byte buffer, a call carrying one byte returns
     ///   `Ok(false)` and a later call carrying a byte returns `Error::Overflow`.
+    ///
+    /// Name: ratified 2026-11-16 (UTC).
     pub fn feed(&mut self, mut bytes: &[u8]) -> Result<bool> {
         while !bytes.is_empty() {
             let limit = match self.wanted() {
@@ -1671,6 +1871,8 @@ impl<'a> TcpReply<'a> {
     }
 
     /// The message, without its length, once [`TcpReply::feed`] has said it is whole.
+    ///
+    /// Name: ratified 2026-11-16 (UTC).
     pub fn message(&self) -> Option<&[u8]> {
         match self.wanted() {
             Some(w) if self.have == w => Some(&self.buffer[2..w]),
