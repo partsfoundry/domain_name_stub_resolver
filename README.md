@@ -1,5 +1,7 @@
 # domain_name_stub_resolver
 
+[![crates.io](https://img.shields.io/crates/v/domain_name_stub_resolver.svg)](https://crates.io/crates/domain_name_stub_resolver)
+[![docs.rs](https://img.shields.io/docsrs/domain_name_stub_resolver)](https://docs.rs/domain_name_stub_resolver)
 [![check](https://github.com/partsfoundry/domain_name_stub_resolver/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/partsfoundry/domain_name_stub_resolver/actions/workflows/ci.yml?query=branch%3Amain)
 [![proofs](https://github.com/partsfoundry/domain_name_stub_resolver/actions/workflows/proofs.yml/badge.svg?branch=main)](https://github.com/partsfoundry/domain_name_stub_resolver/actions/workflows/proofs.yml?query=branch%3Amain)
 [![license](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](https://github.com/partsfoundry/domain_name_stub_resolver#license)
