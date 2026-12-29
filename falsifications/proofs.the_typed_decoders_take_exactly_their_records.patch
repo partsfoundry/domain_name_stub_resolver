@@ -6,17 +6,14 @@ any other reads as an Internet address.
 Expected to fail: `assert!(internet && type_number == 28 && length == 16)`, on a sixteen-byte AAAA
 record of any class but `IN`.
 
-Region: 1 src/lib.rs Record::ipv6_address sha256:87c2bdbc8211a4c46e12dbe32d2285b29839c1a17eefcb798c19f660df69d9a6
+Region: 1 src/lib.rs Record::ipv6_address sha256:07b5603fd94aa9343af92efbdcf4c739fa28d741831b8a0fec4b6aba2b627bd5
 
 diff --git a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -866,7 +866,7 @@
-     /// The address an AAAA record carries: `Some` exactly when the record is class `IN`, type
-     /// [`RecordType::IPV6_ADDRESS`] and sixteen bytes of data.
+@@ -1009,4 +1009,4 @@
      pub fn ipv6_address(&self) -> Option<Ipv6Addr> {
 -        if self.class != Class::INTERNET || self.record_type != RecordType::IPV6_ADDRESS {
 +        if self.record_type != RecordType::IPV6_ADDRESS {
              return None;
          }
-         <[u8; 16]>::try_from(self.data).ok().map(Ipv6Addr::from)

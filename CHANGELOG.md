@@ -12,8 +12,8 @@ sentence beside it.
   no cache.
 - `Query::new` and `Query::for_name` ask for type A; `Query::with_record_type` asks for any record
   type a record has and refuses 0, 41, 128 to 255 and 65535 with `RecordTypeError`.
-  `Query::request` writes the question on the wire, and `Query::request_tcp` writes the two-byte
-  length prefix.
+  `Query::request` writes the question on the wire, and `Query::request_tcp` writes the same
+  question after its two-byte length prefix.
 - `Query::accept` checks a reply's transaction id, echoed question, canonical name chain, owner and
   response code. A reply must echo the question asked before its truncation flag or response code
   counts, and a format error or a truncated reply with no question gives

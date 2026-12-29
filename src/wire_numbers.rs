@@ -22,6 +22,8 @@ use core::ops::{
 /// assert_eq!(format!("{:?}", RecordType::CANONICAL_NAME), "RecordType::CANONICAL_NAME");
 /// assert_eq!(format!("{:?}", RecordType::from(16)), "RecordType(16)");
 /// ```
+///
+/// Name: ratified 2026-11-29 (UTC).
 #[doc(alias = "TYPE")]
 #[doc(alias = "QTYPE")]
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -29,14 +31,20 @@ pub struct RecordType(u16);
 
 impl RecordType {
     /// An address record, whose data is one IPv4 address.
+    ///
+    /// Name: ratified 2026-11-29 (UTC).
     #[doc(alias = "A")]
     #[doc(alias = "address record")]
     pub const IPV4_ADDRESS: RecordType = RecordType(1);
     /// A canonical name record: the owner is an alias, and the record's data is the canonical name.
+    ///
+    /// Name: ratified 2026-11-29 (UTC).
     #[doc(alias = "canonical name record")]
     #[doc(alias = "CNAME")]
     pub const CANONICAL_NAME: RecordType = RecordType(5);
     /// An IPv6 address record, whose data is one IPv6 address (`RFC 3596`).
+    ///
+    /// Name: ratified 2026-12-01 (UTC).
     #[doc(alias = "AAAA")]
     pub const IPV6_ADDRESS: RecordType = RecordType(28);
 }
@@ -77,6 +85,8 @@ impl fmt::Debug for RecordType {
 /// assert_eq!(format!("{:?}", Class::INTERNET), "Class::INTERNET");
 /// assert_eq!(format!("{:?}", Class::from(3)), "Class(3)");
 /// ```
+///
+/// Name: ratified 2026-11-29 (UTC).
 #[doc(alias = "CLASS")]
 #[doc(alias = "QCLASS")]
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -84,6 +94,8 @@ pub struct Class(u16);
 
 impl Class {
     /// The Internet class, the only one a host-name lookup uses.
+    ///
+    /// Name: ratified 2026-11-29 (UTC).
     #[doc(alias = "IN")]
     #[doc(alias = "Internet class")]
     pub const INTERNET: Class = Class(1);
@@ -124,15 +136,21 @@ impl fmt::Debug for Class {
 /// assert_eq!(format!("{:?}", ResponseCode::NO_ERROR), "ResponseCode::NO_ERROR");
 /// assert_eq!(format!("{:?}", ResponseCode::from(5)), "ResponseCode(5)");
 /// ```
+///
+/// Name: ratified 2026-11-29 (UTC).
 #[doc(alias = "RCODE")]
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ResponseCode(u8);
 
 impl ResponseCode {
     /// No error: the server answered the question.
+    ///
+    /// Name: ratified 2026-11-29 (UTC).
     #[doc(alias = "NOERROR")]
     pub const NO_ERROR: ResponseCode = ResponseCode(0);
     /// The name asked about does not exist (`RFC 1035`'s "Name Error").
+    ///
+    /// Name: ratified 2026-11-29 (UTC).
     #[doc(alias = "NXDOMAIN")]
     pub const NAME_ERROR: ResponseCode = ResponseCode(3);
 }
@@ -184,53 +202,77 @@ impl fmt::Debug for ResponseCode {
 /// flags.remove(HeaderFlags::RESPONSE);
 /// assert_eq!(flags & HeaderFlags::RESPONSE_CODE_MASK, HeaderFlags::from(3));
 /// ```
+///
+/// Name: ratified 2026-11-29 (UTC).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub struct HeaderFlags(u16);
 
 impl HeaderFlags {
     /// The response bit: set in a reply.
+    ///
+    /// Name: ratified 2026-11-29 (UTC).
     #[doc(alias = "QR")]
     pub const RESPONSE: HeaderFlags = HeaderFlags(0x8000);
     /// The operation code field. A standard query has operation code 0.
+    ///
+    /// Name: ratified 2026-11-29 (UTC).
     #[doc(alias = "OPCODE")]
     pub const OPERATION_CODE_MASK: HeaderFlags = HeaderFlags(0x7800);
     /// Truncated: the server had more to say than the transport carried.
+    ///
+    /// Name: ratified 2026-11-29 (UTC).
     #[doc(alias = "TC")]
     pub const TRUNCATED: HeaderFlags = HeaderFlags(0x0200);
     /// Recursion desired. A stub resolver always sets it, because it asks a recursive server to do
     /// the walk from the root that a stub does not.
+    ///
+    /// Name: ratified 2026-11-29 (UTC).
     #[doc(alias = "RD")]
     pub const RECURSION_DESIRED: HeaderFlags = HeaderFlags(0x0100);
     /// The response code field, the low four bits.
+    ///
+    /// Name: ratified 2026-11-29 (UTC).
     #[doc(alias = "RCODE")]
     pub const RESPONSE_CODE_MASK: HeaderFlags = HeaderFlags(0x000f);
 
     /// No bit set.
+    ///
+    /// Name: ratified 2026-11-29 (UTC).
     pub const fn empty() -> HeaderFlags {
         HeaderFlags(0)
     }
 
     /// Whether no bit is set.
+    ///
+    /// Name: ratified 2026-11-29 (UTC).
     pub const fn is_empty(self) -> bool {
         self.0 == 0
     }
 
     /// Whether every bit set in `other` is set here.
+    ///
+    /// Name: ratified 2026-11-29 (UTC).
     pub const fn contains(self, other: HeaderFlags) -> bool {
         self.0 & other.0 == other.0
     }
 
     /// Whether any bit set in `other` is set here.
+    ///
+    /// Name: ratified 2026-11-29 (UTC).
     pub const fn intersects(self, other: HeaderFlags) -> bool {
         self.0 & other.0 != 0
     }
 
     /// Set every bit set in `other`.
+    ///
+    /// Name: ratified 2026-11-29 (UTC).
     pub fn insert(&mut self, other: HeaderFlags) {
         self.0 |= other.0;
     }
 
     /// Clear every bit set in `other`.
+    ///
+    /// Name: ratified 2026-11-29 (UTC).
     pub fn remove(&mut self, other: HeaderFlags) {
         self.0 &= !other.0;
     }
