@@ -3,6 +3,15 @@
 Dates are UTC. One section per release, what changed and why, so a reader of the diff has the
 sentence beside it.
 
+## Unreleased
+
+- Breaking: `Query::accept` refuses bytes after the last record with
+  `ReplyError::Malformed(Error::Trailing)` at their offset. It reads the authority and additional
+  records to find that end, so a record count that runs past the reply gives `ReplyError::Malformed`
+  too.
+- Breaking: `TcpReply::feed` returns `Error::Overflow` at the first call when its buffer cannot
+  hold the two-byte length. A one-byte buffer gave `Ok(false)` first.
+
 ## 0.1.0
 
 - First release. The logic of a Domain Name System (DNS) stub resolver, without sockets: build one

@@ -10,14 +10,14 @@
 //! Every byte parsed here came from a server the client may not trust, so the parser never panics:
 //! the tests and the `fuzz/` target exercise it on arbitrary input, and Kani proves seven properties
 //! within bounded inputs (the name decoder for 5-byte messages, start offsets up to 5 and a 32-byte
-//! output; TCP reassembly for two pieces of up to 4 bytes into a 6-byte buffer; the dotted parse for
-//! texts of up to 5 bytes; the typed decoders for data of up to 17 bytes; the header over every field
-//! value; the record-type check over every type number and id; and the question-echo rule over every
-//! id, flags, question count, type and class of a root reply with no records). [`ReplyError`] lists
-//! its nine refusals, in check order, and no code or truncation counts before the question echo. Only
-//! records of the type asked for, owned by the end of the canonical name chain from our name, are
-//! taken, so a reply about `example.com` cannot plant an address for `bank.test`; authority and
-//! additional go unread.
+//! output; TCP reassembly for two pieces of up to 4 bytes into a 6-byte buffer and a buffer shorter
+//! than the two-byte length; the dotted parse for texts of up to 5 bytes; the typed decoders for
+//! data of up to 17 bytes; the header over every field value; the record-type check over every type
+//! number and id; and the question-echo rule over every id, flags, question count, type and class
+//! of a root reply with no records). [`ReplyError`] lists its nine refusals, in check order, and no
+//! code or truncation counts before the question echo. Only records of the type asked for, owned by
+//! the end of the canonical name chain from our name, are taken, so a reply about `example.com`
+//! cannot plant an address for `bank.test`; authority and additional never count as answers.
 //!
 
 //! # Examples
@@ -142,9 +142,10 @@ pub const MAXIMUM_COMPRESSION_POINTERS: usize = 127;
 /// both when writing a query and when collecting a reply.
 ///
 /// Each refusal that has a position carries it as `offset`, a byte offset. It counts from the start
-/// of the message for a refusal while decoding one, from the start of the text for a refusal of a
-/// dotted name, and from the start of the TCP stream, its two-byte length included, for
-/// [`Error::Trailing`]. [`Error::Overflow`] has no position: the whole buffer is too small.
+/// of the message for a refusal while decoding one, including [`Error::Trailing`] from
+/// [`Query::accept`], from the start of the text for a refusal of a dotted name, and from the start
+/// of the TCP stream, its two-byte length included, for [`Error::Trailing`] from [`TcpReply::feed`].
+/// [`Error::Overflow`] has no position: the whole buffer is too small.
 ///
 /// Non-exhaustive: longer addresses or `EDNS` version 0 would add variants, so a caller matches with
 /// a wildcard arm. Each variant with fields is non-exhaustive too, so a later release may add a
@@ -257,12 +258,15 @@ pub enum Error {
     ///
     /// Name: ratified 2026-11-16 (UTC).
     Overflow,
-    /// A TCP reply carried bytes after the message its length announced.
+    /// A message carried bytes after its last record, or a TCP reply carried bytes after the
+    /// message its length announced.
     ///
     /// Name: ratified 2026-11-16 (UTC).
     #[non_exhaustive]
     Trailing {
-        /// Where the first such byte falls in the stream, counting the two-byte length.
+        /// Where the first such byte falls: in the message, counting from its start, for
+        /// [`Query::accept`], or in the TCP stream, counting the two-byte length, for
+        /// [`TcpReply::feed`].
         ///
         /// Name: ratified 2026-11-29 (UTC).
         offset: usize,
@@ -309,10 +313,9 @@ impl core::fmt::Display for Error {
                 "the record data at offset {offset} is the wrong shape for its type"
             ),
             Error::Overflow => f.write_str("the buffer is too small for the message"),
-            Error::Trailing { offset } => write!(
-                f,
-                "bytes follow the message the TCP length announced, from offset {offset}"
-            ),
+            Error::Trailing { offset } => {
+                write!(f, "bytes follow the message, from offset {offset}")
+            }
         }
     }
 }
@@ -1077,7 +1080,7 @@ pub struct Query {
 /// Name: ratified 2026-11-29 (UTC).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReplyError {
-    /// Not a DNS message, or its answer section is not.
+    /// Not a DNS message, or a record in it is not.
     ///
     /// Name: ratified 2026-11-16 (UTC).
     Malformed(Error),
@@ -1185,12 +1188,13 @@ fn believable_time_to_live(time_to_live: u32) -> u32 {
 /// reply holds, and keeps every matching record whole: no bound on how many, nor on how long one's
 /// data is. The caller keeps the reply's bytes alive while it reads the answer.
 ///
-/// [`Query::accept`] reads only the header, the question and the answer section to build one:
-/// authority and additional records go unread, so it accepts a nonzero count for them with no
-/// records, and it accepts and ignores bytes after the last answer record. Unless the query asks
-/// for the canonical name record itself, the first canonical name record at an owner, in section
-/// order, wins over any later one and over a record of the type asked for at that owner. A query
-/// for the canonical name record returns every one at the name asked for.
+/// [`Query::accept`] reads only the header, the question and the answer section to build one, and
+/// checks the authority and additional records for shape to find the reply's end; none of them
+/// counts as an answer, and a count that runs past the reply gives [`ReplyError::Malformed`]. Bytes
+/// after the last record give [`ReplyError::Malformed`] of [`Error::Trailing`] at their offset.
+/// Unless the query asks for the canonical name record itself, the first canonical name record at
+/// an owner, in section order, wins over any later one and over a record of the type asked for at
+/// that owner. A query for the canonical name record returns every one at the name asked for.
 ///
 /// `Debug` prints the type, the name, the time to live and how many records match, not the reply.
 ///
@@ -1680,6 +1684,18 @@ impl Query {
             }
         }
 
+        // Read the authority and additional records too, so a count that runs past the reply is
+        // malformed and the end of the last record is known.
+        for _ in 0..h.authority_count {
+            scan.record().map_err(ReplyError::Malformed)?;
+        }
+        for _ in 0..h.additional_count {
+            scan.record().map_err(ReplyError::Malformed)?;
+        }
+        if scan.off < reply.len() {
+            return Err(ReplyError::Malformed(Error::Trailing { offset: scan.off }));
+        }
+
         // Follow the chain from our name, unless the question is for the canonical name record
         // itself. Every record was read above, so these rescans cannot fail.
         let mut owner = self.name;
@@ -1750,8 +1766,8 @@ fn response_code_reject(code: ResponseCode) -> ReplyError {
 /// After [`TcpReply::feed`] returns [`Error::Trailing`], [`TcpReply::message`] still returns the
 /// announced bytes when they have all arrived; the reply is refused, so discard it rather than pass
 /// the message to [`Query::accept`]. After [`Error::Overflow`], [`TcpReply::message`] returns
-/// `None`. With a one-byte buffer, a `feed` call carrying one byte returns `Ok(false)` and a later
-/// call carrying a byte returns `Error::Overflow`.
+/// `None`. A buffer shorter than two bytes cannot hold the length, so every [`TcpReply::feed`]
+/// call returns [`Error::Overflow`].
 ///
 /// # Examples
 ///
@@ -1843,11 +1859,14 @@ impl<'a> TcpReply<'a> {
     ///
     /// - [`Error::Trailing`] for a byte past the announced message, at its offset in the stream.
     /// - [`Error::Overflow`] when the announced message does not fit the buffer, or the buffer
-    ///   cannot hold the two-byte length. With a one-byte buffer, a call carrying one byte returns
-    ///   `Ok(false)` and a later call carrying a byte returns `Error::Overflow`.
+    ///   cannot hold the two-byte length. With a buffer shorter than two bytes, the first call
+    ///   returns `Error::Overflow`.
     ///
     /// Name: ratified 2026-11-16 (UTC).
     pub fn feed(&mut self, mut bytes: &[u8]) -> Result<bool> {
+        if self.buffer.len() < 2 {
+            return Err(Error::Overflow);
+        }
         while !bytes.is_empty() {
             let limit = match self.wanted() {
                 Some(w) if self.have == w => return Err(Error::Trailing { offset: w }),

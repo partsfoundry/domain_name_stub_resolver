@@ -82,7 +82,8 @@ fn the_header_round_trips_on_every_value() {
 /// **TCP reassembly never writes past its buffer and never calls a message whole that is not.**
 /// Any two pieces of up to four bytes, into a six-byte buffer: whatever lengths they announce, `feed`
 /// returns rather than panicking, **including when it is fed again after refusing**, and when it says
-/// the message is whole, the message is exactly the bytes its two-byte prefix announced.
+/// the message is whole, the message is exactly the bytes its two-byte prefix announced. A buffer
+/// shorter than the two-byte length refuses the first `feed` with `Error::Overflow`.
 ///
 /// The second piece is fed whatever the first returned. The first version stopped at the first
 /// error, and deleting `feed`'s overflow guard left it green: the defect only panics on the call
@@ -95,6 +96,13 @@ fn tcp_reassembly_is_total_and_honest() {
     let split_a: usize = kani::any();
     let split_b: usize = kani::any();
     kani::assume(split_a <= 4 && split_b <= 4);
+
+    let mut none = [0u8; 0];
+    let mut empty = TcpReply::new(&mut none);
+    assert_eq!(empty.feed(&first[..split_a]), Err(Error::Overflow));
+    let mut one = [0u8; 1];
+    let mut tiny = TcpReply::new(&mut one);
+    assert_eq!(tiny.feed(&first[..split_a]), Err(Error::Overflow));
 
     let mut buffer = [0u8; 6];
     let mut reply = TcpReply::new(&mut buffer);

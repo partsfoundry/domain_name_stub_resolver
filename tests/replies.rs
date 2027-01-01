@@ -854,8 +854,13 @@ fn a_tcp_reply_refuses_more_than_it_holds_and_more_than_it_announced() {
 
     let mut tiny = [0u8; 1];
     let mut reply = TcpReply::new(&mut tiny);
-    assert_eq!(reply.feed(&[0]), Ok(false));
     assert_eq!(reply.feed(&[0]), Err(Error::Overflow));
+    assert_eq!(reply.feed(&[0]), Err(Error::Overflow));
+
+    let mut two = [0u8; 2];
+    let mut reply = TcpReply::new(&mut two);
+    assert_eq!(reply.feed(&[0, 0]), Ok(true));
+    assert_eq!(reply.message(), Some(&[][..]));
 
     let mut buffer = [0u8; 8];
     let mut reply = TcpReply::new(&mut buffer);
@@ -1087,6 +1092,15 @@ fn a_refusal_prints_and_chains_to_the_error_inside_it() {
     assert_eq!(
         servfail.judged().unwrap_err().to_string(),
         "the server answered with response code 2"
+    );
+    let trailing = {
+        let mut buffer = [0u8; 8];
+        let mut reply = TcpReply::new(&mut buffer);
+        reply.feed(&[0, 2, 9, 9, 9]).unwrap_err()
+    };
+    assert_eq!(
+        trailing.to_string(),
+        "bytes follow the message, from offset 4"
     );
 
     // `?` carries either into a boxed error.
@@ -1492,4 +1506,47 @@ fn the_records_end_with_the_answer_section() {
     );
     assert_eq!(records.next(), None);
     assert_eq!(records.next(), None);
+}
+
+#[test]
+fn bytes_after_the_last_record_are_refused_at_their_offset() {
+    // One answer, one authority record and one additional record; the reply is accepted as it is.
+    let mut r = Reply::to(OURS)
+        .a(OURS, [10, 0, 2, 9])
+        .record(
+            &wire(OURS),
+            RecordType::from(6),
+            Class::INTERNET,
+            60,
+            &wire("ns.zone.test"),
+        )
+        .record(
+            &wire("ns.zone.test"),
+            RecordType::IPV4_ADDRESS,
+            Class::INTERNET,
+            60,
+            &[10, 0, 2, 10],
+        );
+    r.bytes[6..8].copy_from_slice(&1u16.to_be_bytes());
+    r.bytes[8..10].copy_from_slice(&1u16.to_be_bytes());
+    r.bytes[10..12].copy_from_slice(&1u16.to_be_bytes());
+    let query = Query::new(OUR_ID, OURS).unwrap();
+    assert_eq!(query.accept(&r.bytes).unwrap().records().len(), 1);
+
+    let end = r.bytes.len();
+    r.bytes.push(0);
+    assert!(matches!(
+        query.accept(&r.bytes),
+        Err(ReplyError::Malformed(Error::Trailing { offset, .. })) if offset == end
+    ));
+}
+
+#[test]
+fn a_record_count_past_the_reply_is_malformed() {
+    let mut r = Reply::to(OURS).a(OURS, [10, 0, 2, 9]);
+    r.bytes[10..12].copy_from_slice(&1u16.to_be_bytes());
+    assert!(matches!(
+        Query::new(OUR_ID, OURS).unwrap().accept(&r.bytes),
+        Err(ReplyError::Malformed(Error::Truncated { .. }))
+    ));
 }

@@ -17,17 +17,20 @@
 //!    and each A or AAAA record in it decodes. Falsified on 2026-10-04: with `accept`'s owner check
 //!    deleted, it fired within two minutes of the captures.
 //! 2. **TCP framing does not change the bytes.** Framed and fed in pieces of one, three and all
-//!    bytes, the reply comes back whole, and a buffer one byte too small refuses it.
+//!    bytes, the reply comes back whole, a buffer one byte too small refuses it, and a buffer
+//!    shorter than the two-byte length refuses the first `feed` with `Error::Overflow`.
 //! 3. **The name decoder is total at every offset**, with its resume offset inside the message.
 //! 4. **No verdict without our question.** `accept` gives an answer, or a refusal that reports what
 //!    the server said (truncation, a response code, no record, a chain too long), only when the
 //!    reply carries one question equal to ours. It holds for the query the reply echoes and for one
 //!    with the same id and another name.
+//! 5. **An accepted reply ends at its last record.** One more byte on an accepted reply gives
+//!    `ReplyError::Malformed(Error::Trailing)` at that byte's offset.
 
 #![no_main]
 
 use domain_name_stub_resolver::{
-    Class, Header, Name, Query, Reader, Record, RecordType, ReplyError, TcpReply,
+    Class, Error, Header, Name, Query, Reader, Record, RecordType, ReplyError, TcpReply,
     canonical_name_target, decode_name,
 };
 use libfuzzer_sys::fuzz_target;
@@ -98,6 +101,14 @@ fuzz_target!(|reply: &[u8]| {
     no_verdict_without_our_question(&unrelated, reply);
 
     if let Ok(answer) = asked.accept(reply) {
+        // Property 5. An accepted reply ends at its last record.
+        let mut extended = reply.to_vec();
+        extended.push(0);
+        assert!(matches!(
+            asked.accept(&extended),
+            Err(ReplyError::Malformed(Error::Trailing { offset, .. })) if offset == reply.len()
+        ));
+
         // Property 1.
         let record_type = asked.record_type();
         assert_eq!(answer.record_type(), record_type);
@@ -163,5 +174,8 @@ fuzz_target!(|reply: &[u8]| {
         let mut short = vec![0u8; framed.len() - 1];
         let mut tcp = TcpReply::new(&mut short);
         assert!(framed.chunks(3).any(|piece| tcp.feed(piece).is_err()));
+        let mut one = [0u8; 1];
+        let mut tcp = TcpReply::new(&mut one);
+        assert!(matches!(tcp.feed(&[0]), Err(Error::Overflow)));
     }
 });
