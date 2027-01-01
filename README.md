@@ -20,8 +20,7 @@ for each query, as section 9.2 asks.
 Every byte parsed here came from a server the caller may not trust, so the parser never panics on any
 input. `Query::accept` believes as little as it can. It takes only the records of the type asked for, owned by the end of
 the canonical name (CNAME) chain that starts at the name asked for, so a reply about `example.com` cannot plant an
-address for another name. It reads nothing from the authority and additional sections, so it accepts a reply with a nonzero
-count there and no records. It accepts and ignores bytes after the last answer record. Unless the query asks for the canonical
+address for another name. It reads the authority and additional records to find the last record, takes none of them as an answer, and refuses a count that runs past the reply with `ReplyError::Malformed`. It refuses bytes after the last record with `ReplyError::Malformed(Error::Trailing)` at their offset. Unless the query asks for the canonical
 name record itself, the first canonical name record at an owner, in section order, wins over any later one and over a record of
 the type asked for at that owner. A query for the canonical name record returns every one at the name asked for. `ReplyError`
 lists its nine refusals in the order the checks run. A reply must echo the question asked (one question, its name, type and
@@ -102,7 +101,7 @@ however many reads it arrives in. Size its buffer for the largest reply you acce
 `MAXIMUM_TCP_MESSAGE_BYTES` plus 2. A buffer no larger than `MAXIMUM_UDP_MESSAGE_BYTES` (the UDP limit) cannot hold
 the reply that a truncated UDP reply asks for.
 
-`TcpReply::feed` refuses a byte past the announced length with `Error::Trailing`; after that error, `TcpReply::message` still returns the announced bytes when they have all arrived, but drop the reply rather than use the message. With a one-byte buffer, a `feed` call carrying one byte returns `Ok(false)` and a later call carrying a byte returns `Error::Overflow`.
+`TcpReply::feed` refuses a byte past the announced length with `Error::Trailing`; after that error, `TcpReply::message` still returns the announced bytes when they have all arrived, but drop the reply rather than use the message. A buffer shorter than two bytes cannot hold the length, so `TcpReply::feed` returns `Error::Overflow` at the first call.
 
 The repository ships one example, `examples/live_query.rs`, and `docs/live-run.md` records a run of it. It asks a server one question, makes one UDP attempt, and retries over TCP when the server truncates the reply. It exits 0 also for a refused reply; a resolver following the UDP guidance above ignores a refusal and listens until its own timeout.
 
@@ -112,7 +111,7 @@ Seven Kani harnesses in `src/proofs.rs` prove seven things. Where a harness boun
 
 - `the_name_decoder_is_total_and_in_bounds`: for every 5-byte message and every start offset from 0 to 5, with a 32-byte output buffer, the name decoder stays inside the message and terminates.
 - `the_header_round_trips_on_every_value`: a header written and parsed again is the header, for every value of its six sixteen-bit fields.
-- `tcp_reassembly_is_total_and_honest`: for two pieces of up to 4 bytes into a 6-byte buffer, `TcpReply` does not panic, even when fed again after refusing. When it says the message is whole, `message()` is exactly the bytes its two-byte length announced. The tests hold the refusal of a reply longer than it announced.
+- `tcp_reassembly_is_total_and_honest`: for two pieces of up to 4 bytes into a 6-byte buffer, `TcpReply` does not panic, even when fed again after refusing, and a buffer shorter than two bytes returns `Error::Overflow` at the first call. When it says the message is whole, `message()` is exactly the bytes its two-byte length announced. The tests hold the refusal of a reply longer than it announced.
 - `the_typed_decoders_take_exactly_their_records`: for every type, class and data of up to 17 bytes, `Record::ipv4_address` and `Record::ipv6_address` give `Some` for exactly the class-`IN` records of their type and length, and agree with the length check `Query::accept` runs.
 - `the_dotted_parse_accepts_exactly_names`: for every text of up to 5 bytes, `Name::from_dotted_bytes` never panics and accepts exactly the texts that are names.
 - `a_query_asks_only_for_types_a_record_has`: for every type number, `Query::with_record_type` refuses exactly types 0, 41, 128 to 255 and 65535, and keeps the id and type of every other. Here the query's name is the root, and the tests check that a given name moves through untouched.
